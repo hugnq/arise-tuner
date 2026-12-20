@@ -7,7 +7,7 @@
 export const RING_CAPACITY = 3600; // 36s @ 100 Hz, zero Array.push/shift GC churn
 
 export const TELEMETRY_CHANNELS = [
-  { key: 'targetVel', label: 'Target Vel', axis: 'left',  color: '#8F78C8', dashed: true,  enabled: true,  unitType: 'vel' },
+  { key: 'targetVel', label: 'Target Vel', axis: 'left',  color: '#A590D6', dashed: true,  enabled: true,  unitType: 'vel' },
   { key: 'velAvg',    label: 'Actual velocity (avg)', axis: 'left', color: '#E58F5B', dashed: false, enabled: true, unitType: 'vel' },
   { key: 'velL',      label: 'Vel L',      axis: 'left',  color: '#D9A441', dashed: false, enabled: false,  unitType: 'vel' },
   { key: 'velR',      label: 'Vel R',      axis: 'left',  color: '#5FA8A0', dashed: false, enabled: false,  unitType: 'vel' },

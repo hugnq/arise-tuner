@@ -40,14 +40,14 @@
 }
 
 [data-theme="dark"] {
-  --bg: #1D1922;
-  --surface: #241F2A;
-  --card: #2A2431;
-  --card-elev: #322B3A;
-  --border: #3C3446;
-  --border-strong: #4C4258;
-  --text: #F1EAF3;
-  --muted: #A99FB1;
+  --bg: #1B1820;
+  --surface: #201C25;
+  --card: #242029;
+  --card-elev: #2C2733;
+  --border: #3A3441;
+  --border-strong: #4D4558;
+  --text: #EDE8F2;
+  --muted: #A59CAF;
   --accent: #F2A272;
   --accent-hover: #F7B58C;
   --accent-text: #2E2A33;
@@ -66,7 +66,7 @@
   --purple-soft: rgba(165, 144, 214, 0.20);
   --teal: #7FC4BC;
 
-  --graph-bg: #1A161F;
+  --graph-bg: #171419;
   --graph-grid: rgba(241, 234, 243, 0.09);
   --graph-axis: #B3A9BB;
   --graph-zero: rgba(241, 234, 243, 0.26);
@@ -2043,3 +2043,66 @@ button.btn-estop:hover { background: var(--danger); filter: brightness(0.92); }
   .topbar-conn { width: 100%; }
   .topbar-metrics { margin-left: auto; }
 }
+
+.tb-dropdown > summary.btn { font-size: 11px; padding: 4px 9px; }
+[data-theme="dark"] { color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+.tune-sidebar { overflow-x: hidden; }
+.tune-sidebar input[type="text"], .tune-sidebar input[type="number"], .tune-sidebar select { min-width: 0; }
+.tune-sidebar .tnum, .tune-sidebar .field { min-width: 0; }
+.subtab-pane { overflow-x: hidden; }
+.subtab-pane .card { min-width: 0; max-width: 100%; }
+.subtab-pane [class*="grid"] > * { min-width: 0; }
+
+/* ============================================================================
+   TUNE PARTS (v24): one group of related controls visible at a time
+   ============================================================================ */
+.part-tabs {
+  position: sticky; top: -10px; z-index: 5;
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 3px;
+  flex-shrink: 0;
+}
+.part-tab {
+  border: 0; background: transparent; color: var(--muted);
+  padding: 7px 6px; border-radius: 7px; font-size: 12px; font-weight: 800; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.part-tab b {
+  display: inline-block; min-width: 16px; margin-right: 3px; border-radius: 99px;
+  background: var(--border); color: var(--text); font-size: 10px; line-height: 16px; text-align: center;
+}
+.part-tab:hover { color: var(--text); background: var(--purple-soft); }
+.part-tab.active { background: var(--accent); color: var(--accent-text); }
+.part-tab.active b { background: rgba(46, 42, 51, 0.18); color: var(--accent-text); }
+
+.tune-sidebar-stacked { overflow-y: auto; }
+.tune-sidebar-stacked .subtab-pane { display: contents !important; }
+.tune-sidebar-stacked [data-part] { display: none; }
+.tune-sidebar-stacked[data-active-part="setup"] [data-part="setup"],
+.tune-sidebar-stacked[data-active-part="tune"] [data-part="tune"],
+.tune-sidebar-stacked[data-active-part="gains"] [data-part="gains"],
+.tune-sidebar-stacked[data-active-part="adv"] [data-part="adv"] { display: block; }
+.tune-sidebar-stacked .tune-sidebar-note { display: none; }
+
+/* Chart + readouts stay in view: no page-level scrolling on desktop */
+@media (min-width: 921px) {
+  .tune-main { overflow: hidden; }
+  .canvas-shell { min-height: 180px; flex: 1 1 0; }
+  .channel-strip { max-height: 58px; overflow-y: auto; }
+  .tune-layout { min-height: 0; }
+  #page-tune { min-height: 0; }
+}
+.kpi-grid { gap: 4px; }
+.kpi-card { padding: 4px 8px; }
+.kpi-v { font-size: 14px; }
+.safety-strip { padding: 4px 12px; }
+.tune-sidebar { padding: 8px; gap: 6px; }
+.tune-sidebar .card { padding: 8px; }
+@media (max-width: 920px) {
+  .part-tabs { top: 0; }
+  .canvas-shell { min-height: 300px; }
+}
+.part-tab { padding: 7px 4px; font-size: 11px; }
+.part-tab b { margin-right: 2px; }
+.canvas-shell > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

@@ -1,4 +1,4 @@
-import {connectPanels} from './protocol.js?v=22';
+import {connectPanels} from './protocol.js?v=24';
 
 export const TESTER_GROUP = 'CombinedMechanismTesting';
 export const SHOOTER_GROUP = 'SFShooterConfig';

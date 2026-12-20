@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <base href="./" />
@@ -7,7 +7,7 @@
   <link rel="icon" href="data:," />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ARISE 39081 • BIOBUZZ Control &amp; Calibration</title>
-  <link rel="stylesheet" href="styles.css?v=22" />
+  <link rel="stylesheet" href="styles.css?v=24" />
 </head>
 <body data-mode="live">
 
@@ -269,7 +269,13 @@
       <div class="tune-resizer" data-resizer="shooter" title="Drag to resize graph and sidebar" role="separator" aria-orientation="vertical"></div>
 
       <!-- Right Control Sidebar (3 Fixed Sub-Tabs) -->
-      <aside class="tune-sidebar tune-sidebar-stacked">
+      <aside class="tune-sidebar tune-sidebar-stacked" id="shooterSidebar" data-active-part="tune">
+      <nav class="part-tabs" data-scope="shooter" aria-label="Shooter tuning parts">
+        <button type="button" class="part-tab" data-part-btn="setup"><b>1</b> Setup</button>
+        <button type="button" class="part-tab active" data-part-btn="tune"><b>2</b> Tune</button>
+        <button type="button" class="part-tab" data-part-btn="gains"><b>3</b> Gains</button>
+        <button type="button" class="part-tab" data-part-btn="adv"><b>4</b> Advanced</button>
+      </nav>
       <div class="subtab-bar" role="tablist" hidden>
         <button class="subtab-btn active" data-subtab="control" role="tab">Control</button>
         <button class="subtab-btn" data-subtab="pidf" role="tab">PIDF &amp; SysId</button>
@@ -279,7 +285,7 @@
       <!-- SUB-TAB 1: CONTROL -->
       <div class="subtab-pane active" id="subtab-control">
         <!-- POLLEN Magazine & Burst Card -->
-        <div class="card">
+        <div class="card" data-part="setup">
           <div class="card-hdr">
             <span>POLLEN Magazine (G407 Cap = 4)</span>
             <span class="badge neutral tnum" id="magCountBadge">4 Loaded</span>
@@ -314,7 +320,7 @@
         </div>
 
         <!-- Shooter / Hood / Turret Setpoints -->
-        <div class="card">
+        <div class="card" data-part="setup">
           <div class="card-hdr">
             <span>Shooter • Hood • Turret</span>
             <label class="inline-check">
@@ -389,7 +395,7 @@
         </div>
 
         <!-- Intake & Transfer Card -->
-        <div class="card">
+        <div class="card" data-part="setup">
           <div class="card-hdr">
             <span>Intake &amp; transfer</span>
             <span class="badge neutral" id="transferStateBadge">IDLE</span>
@@ -416,7 +422,7 @@
       <!-- SUB-TAB 2: PIDF & SYSID (Shooter Tune on top, Gains below with collapsible Advanced FF) -->
       <div class="subtab-pane" id="subtab-pidf">
         <!-- Shooter Tune (Manual Tune & Autonomous Auto Tune) — FIRST for instant access -->
-        <div class="card" id="shooterTuneCard">
+        <div class="card" id="shooterTuneCard" data-part="tune">
           <div class="card-hdr">
             <span>Shooter Tune</span>
             <span class="badge neutral" id="sysidStatusBadge">Idle</span>
@@ -580,8 +586,11 @@
             </div>
           </div>
 
-          <!-- Advanced Hardware SysId / Safe Step (Collapsible) -->
-          <details class="tune-advanced mt8">
+          
+        </div>
+
+        <!-- Advanced Hardware SysId / Safe Step (Collapsible) -->
+          <details class="tune-advanced" data-part="gains" open>
             <summary>Advanced: SysId Ramp Fit &amp; Safe ±15% Step</summary>
             <div class="tune-adv-body">
               <label class="safety-gate-row mt6" title="OFF by default; recommendation can be reviewed before applying">
@@ -606,10 +615,9 @@
               </label>
             </div>
           </details>
-        </div>
 
         <!-- Control Mode & Primary PIDF Gains Card (Advanced FF collapsed by default) -->
-        <div class="card">
+        <div class="card" data-part="gains">
           <div class="card-hdr">
             <span>Control Mode &amp; Gains</span>
             <span class="badge ok" id="gainsSyncBadge">Synced</span>
@@ -713,7 +721,7 @@
       </div>
 
       <!-- SUB-TAB 3: HARDWARE & LOG -->
-      <details class="adv-area" id="advancedArea">
+      <details class="adv-area" id="advancedArea" data-part="adv">
       <summary>Advanced: hardware, limits &amp; log</summary>
       <div class="subtab-pane" id="subtab-hardware">
         <!-- Motor TPR & Gear Ratio Config -->
@@ -839,13 +847,13 @@
         <div class="turret-compass-wrap compact-compass">
           <svg id="turretCompassSvg" viewBox="0 0 180 112" width="128" height="80" aria-label="Turret angle and soft limits compass">
             <circle cx="90" cy="62" r="44" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="6" />
-            <path id="turretCompassArc" fill="none" stroke="rgba(56,189,248,0.35)" stroke-width="6" stroke-linecap="round" />
+            <path id="turretCompassArc" fill="none" stroke="rgba(165,144,214,0.35)" stroke-width="6" stroke-linecap="round" />
             <line x1="90" y1="12" x2="90" y2="21" stroke="#94a3b8" stroke-width="1.5" />
             <text x="90" y="9" text-anchor="middle" fill="#94a3b8" font-size="8" font-family="ui-monospace,Consolas,monospace">0°</text>
             <text x="26" y="65" text-anchor="end" fill="#94a3b8" font-size="8" font-family="ui-monospace,Consolas,monospace">+90°</text>
             <text x="154" y="65" text-anchor="start" fill="#94a3b8" font-size="8" font-family="ui-monospace,Consolas,monospace">−90°</text>
-            <line id="turretNeedleTarget" x1="90" y1="62" x2="90" y2="22" stroke="#38bdf8" stroke-width="2" stroke-dasharray="3 2" stroke-linecap="round" />
-            <line id="turretNeedleActual" x1="90" y1="62" x2="90" y2="24" stroke="#22c55e" stroke-width="2.8" stroke-linecap="round" />
+            <line id="turretNeedleTarget" x1="90" y1="62" x2="90" y2="22" stroke="#A590D6" stroke-width="2" stroke-dasharray="3 2" stroke-linecap="round" />
+            <line id="turretNeedleActual" x1="90" y1="62" x2="90" y2="24" stroke="#E58F5B" stroke-width="2.8" stroke-linecap="round" />
             <circle cx="90" cy="62" r="4" fill="#e2e8f0" />
           </svg>
           <div class="turret-compass-legend tnum">
@@ -855,10 +863,10 @@
           </div>
         </div>
         <div class="channel-strip" id="turretChannelStrip" style="flex:1;">
-          <label class="ch-pill"><input type="checkbox" id="chkTurChTarget" checked /><span class="ch-dot" style="background:#38bdf8"></span>Target (°) <span class="ch-val tnum" id="turChValTarget">--</span></label>
-          <label class="ch-pill"><input type="checkbox" id="chkTurChActual" checked /><span class="ch-dot" style="background:#22c55e"></span>Actual (°) <span class="ch-val tnum" id="turChValActual">--</span></label>
-          <label class="ch-pill"><input type="checkbox" id="chkTurChError" /><span class="ch-dot" style="background:#ef4444"></span>Error (°) <span class="ch-val tnum" id="turChValError">--</span></label>
-          <label class="ch-pill"><input type="checkbox" id="chkTurChPower" checked /><span class="ch-dot" style="background:#f59e0b"></span>Power <span class="ch-val tnum" id="turChValPower">--</span></label>
+          <label class="ch-pill"><input type="checkbox" id="chkTurChTarget" checked /><span class="ch-dot" style="background:#A590D6"></span>Target (°) <span class="ch-val tnum" id="turChValTarget">--</span></label>
+          <label class="ch-pill"><input type="checkbox" id="chkTurChActual" checked /><span class="ch-dot" style="background:#E58F5B"></span>Actual (°) <span class="ch-val tnum" id="turChValActual">--</span></label>
+          <label class="ch-pill"><input type="checkbox" id="chkTurChError" /><span class="ch-dot" style="background:#D96C75"></span>Error (°) <span class="ch-val tnum" id="turChValError">--</span></label>
+          <label class="ch-pill"><input type="checkbox" id="chkTurChPower" checked /><span class="ch-dot" style="background:#D9A441"></span>Power <span class="ch-val tnum" id="turChValPower">--</span></label>
         </div>
       </div>
 
@@ -906,10 +914,14 @@
     <div class="tune-resizer" data-resizer="turret" title="Drag to resize graph and sidebar" role="separator" aria-orientation="vertical"></div>
 
     <!-- Right Sidebar: Turret Tune (Top) + Gains & Compass -->
-    <aside class="tune-sidebar">
+    <aside class="tune-sidebar tune-sidebar-stacked" id="turretSidebar" data-active-part="tune">
+      <nav class="part-tabs" data-scope="turret" aria-label="Turret tuning parts">
+        <button type="button" class="part-tab active" data-part-btn="tune"><b>1</b> Tune</button>
+        <button type="button" class="part-tab" data-part-btn="gains"><b>2</b> Gains</button>
+      </nav>
       <div class="subtab-pane active" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;">
         <!-- Turret Tune Mode Card (Manual Tune & Autonomous Auto Tune) — FIRST for zero-scroll access -->
-        <div class="card" id="turretTuneCard">
+        <div class="card" id="turretTuneCard" data-part="tune">
           <div class="card-hdr">
             <span>Turret Tune</span>
             <span class="badge neutral" id="turretTuneStatusBadge">Idle</span>
@@ -1084,7 +1096,7 @@
         </div>
 
         <!-- Turret Gains & Soft Limits Card (with ±5% fine nudges) -->
-        <div class="card">
+        <div class="card" data-part="gains">
           <div class="card-hdr">
             <span>Turret PIDF &amp; Friction FF</span>
             <span class="badge ok" id="turretGainsSyncBadge">Synced</span>
@@ -1382,7 +1394,8 @@
     </fieldset>
   </div>
 </main>
-<script type="module" src="js/app.js?v=22"></script>
+<script type="module" src="js/app.js?v=24"></script>
+<script type="module" src="js/tune-parts.js?v=24"></script>
 </body>
 </html>
 

@@ -4,7 +4,7 @@
 // LUT Spline Visualizer • Session A/B Compare Chart • 2×/3× Portfolio PNG Export
 // ============================================================================
 
-import { TELEMETRY_CHANNELS, tpsToRpm } from './telemetry.js?v=22';
+import { TELEMETRY_CHANNELS, tpsToRpm } from './telemetry.js?v=24';
 
 /**
  * Compute human-friendly "nice" tick values within [minVal, maxVal].
@@ -101,23 +101,23 @@ export function computeSmartVelocityRange({
 function getThemeGraphColors(keepDark = false) {
   if (keepDark) {
     return {
-      bg: '#1A161F',
-      grid: 'rgba(241,234,243, 0.09)',
+      bg: '#171419',
+      grid: 'rgba(237,232,242, 0.09)',
       axis: '#B3A9BB',
-      zero: 'rgba(241,234,243, 0.25)',
+      zero: 'rgba(237,232,242, 0.25)',
       band: 'rgba(165,144,214, 0.13)',
-      text: '#F1EAF3',
+      text: '#EDE8F2',
       ghost: '#A590D6'
     };
   }
   const st = getComputedStyle(document.documentElement);
   return {
-    bg: st.getPropertyValue('--graph-bg').trim() || '#1A161F',
-    grid: st.getPropertyValue('--graph-grid').trim() || 'rgba(241,234,243,0.08)',
+    bg: st.getPropertyValue('--graph-bg').trim() || '#171419',
+    grid: st.getPropertyValue('--graph-grid').trim() || 'rgba(237,232,242,0.08)',
     axis: st.getPropertyValue('--graph-axis').trim() || '#B3A9BB',
-    zero: st.getPropertyValue('--graph-zero').trim() || 'rgba(241,234,243,0.24)',
+    zero: st.getPropertyValue('--graph-zero').trim() || 'rgba(237,232,242,0.24)',
     band: st.getPropertyValue('--graph-band').trim() || 'rgba(165,144,214,0.12)',
-    text: st.getPropertyValue('--text').trim() || '#F1EAF3',
+    text: st.getPropertyValue('--text').trim() || '#EDE8F2',
     ghost: st.getPropertyValue('--purple').trim() || '#A590D6'
   };
 }
@@ -786,8 +786,8 @@ export function exportPortfolioPng({
         cTarget: '#8F78C8', cL: '#E58F5B', cR: '#5FA8A0', cGhost: '#A590D6'
       }
     : {
-        bg: '#1D1922', panel: '#2A2431', border: '#3C3446',
-        text: '#F1EAF3', muted: '#A99FB1', grid: 'rgba(241,234,243,0.10)',
+        bg: '#1B1820', panel: '#242029', border: '#3A3441',
+        text: '#EDE8F2', muted: '#A59CAF', grid: 'rgba(237,232,242,0.10)',
         badgeBg: '#F2A272', badgeTxt: '#2E2A33',
         band: 'rgba(165,144,214, 0.14)',
         cTarget: '#8F78C8', cL: '#E58F5B', cR: '#7FC4BC', cGhost: '#A590D6'
@@ -1384,7 +1384,7 @@ export class TurretChart {
     if (this.channels.error) {
       drawLine(k => store.turretTargetDeg[k] - store.turretDeg[k], '#D96C75', 1.5, false, !this.channels.power ? false : true);
     }
-    if (this.channels.target) drawLine(k => store.turretTargetDeg[k], '#8F78C8', 2.0, true, true);
+    if (this.channels.target) drawLine(k => store.turretTargetDeg[k], '#A590D6', 2.0, true, true);
     if (this.channels.actual) drawLine(k => store.turretDeg[k], '#E58F5B', 2.5, false, true);
     ctx.setLineDash([]);
 
@@ -1416,7 +1416,7 @@ export class TurretChart {
         const err = Number.isFinite(t) && Number.isFinite(a) ? (t - a) : NaN;
         const lines = [
           `<strong>t = ${relS}s</strong>`,
-          `<span style="color:#8F78C8">■</span> Target: ${Number.isFinite(t) ? t.toFixed(1) + '°' : '—'}`,
+          `<span style="color:#A590D6">■</span> Target: ${Number.isFinite(t) ? t.toFixed(1) + '°' : '—'}`,
           `<span style="color:#E58F5B">■</span> Actual: ${Number.isFinite(a) ? a.toFixed(2) + '°' : '—'}`,
           `<span style="color:#D96C75">■</span> Error: ${Number.isFinite(err) ? (err >= 0 ? '+' : '') + err.toFixed(2) + '°' : '—'}`,
           `<span style="color:#D9A441">■</span> Power: ${Number.isFinite(p) ? p.toFixed(3) : '—'}`

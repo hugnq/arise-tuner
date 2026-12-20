@@ -4,15 +4,15 @@
 // 10–12 Hz DOM Throttler • Dirty-Flag RAF Loop • Sessions • Theme • Shortcuts
 // ============================================================================
 
-import {generateJavaWebSocketStub} from './protocol.js?v=22';
-import {PanelsBridge, TESTER_GROUP, SHOOTER_GROUP, INTAKE_GROUP, TURRET_GROUP, ARISE_SHOOTER_GROUP, MATCH_GROUP} from './panels-bridge.js?v=22';
-import {mountMechanismTester} from './tester.js?v=22';
-import { TelemetryStore, TELEMETRY_CHANNELS, tpsToRpm, rpmToTps } from './telemetry.js?v=22';
-import { DualFlywheelSimulator } from './simulator.js?v=22';
-import { TelemetryChart, TurretChart, LutChart, CompareChart, exportPortfolioPng } from './charts.js?v=22';
-import { ShooterLUTManager } from './lut.js?v=22';
-import { analyzeVelocityResponse, recommendPidfGains, AutonomousShooterTuner, formatGain10, round10, scoreVelocityResponse, clampBallCount, fireCommandForBallCount, formatShooterJavaPidf, clampAutoTuneDurationSec } from './shooter-tuner.js?v=22';
-import { analyzeTurretResponse, recommendTurretGains, AutonomousTurretTuner, scoreTurretResponse, formatTurretJavaPidf, clampTurretAutoDurationSec } from './turret-tuner.js?v=22';
+import {generateJavaWebSocketStub} from './protocol.js?v=24';
+import {PanelsBridge, TESTER_GROUP, SHOOTER_GROUP, INTAKE_GROUP, TURRET_GROUP, ARISE_SHOOTER_GROUP, MATCH_GROUP} from './panels-bridge.js?v=24';
+import {mountMechanismTester} from './tester.js?v=24';
+import { TelemetryStore, TELEMETRY_CHANNELS, tpsToRpm, rpmToTps } from './telemetry.js?v=24';
+import { DualFlywheelSimulator } from './simulator.js?v=24';
+import { TelemetryChart, TurretChart, LutChart, CompareChart, exportPortfolioPng } from './charts.js?v=24';
+import { ShooterLUTManager } from './lut.js?v=24';
+import { analyzeVelocityResponse, recommendPidfGains, AutonomousShooterTuner, formatGain10, round10, scoreVelocityResponse, clampBallCount, fireCommandForBallCount, formatShooterJavaPidf, clampAutoTuneDurationSec } from './shooter-tuner.js?v=24';
+import { analyzeTurretResponse, recommendTurretGains, AutonomousTurretTuner, scoreTurretResponse, formatTurretJavaPidf, clampTurretAutoDurationSec } from './turret-tuner.js?v=24';
 
 const HUB_ADDRESS_KEY = 'arise39081_desktop_hub_v1';
 const DEFAULT_HUB_ADDRESS = '192.168.43.1:8001';
@@ -42,8 +42,8 @@ function connectDesktopHub() {
   wsClient.connect(host);
 }
 
-const THEME_KEY = 'arise39081_theme_v2';
-const GRAPH_DARK_KEY = 'arise39081_keep_graph_dark_v2';
+const THEME_KEY = 'arise39081_theme_v3';
+const GRAPH_DARK_KEY = 'arise39081_keep_graph_dark_v3';
 const GRAPH_AUTO_ZOOM_KEY = 'arise39081_graph_auto_zoom_v1';
 const TUNE_BALLS_KEY = 'arise39081_tune_balls_v1';
 const COMPACT_HEADER_KEY = 'arise39081_compact_header_v1';
@@ -4043,10 +4043,10 @@ function mainLoop(nowMs) {
 // ============================================================================
 function bootstrap() {
   // Restore persisted theme & keepGraphDark preference
-  let savedTheme = 'light';
+  let savedTheme = 'dark';
   let keepDark = false;
   try {
-    savedTheme = localStorage.getItem(THEME_KEY) || 'light';
+    savedTheme = localStorage.getItem(THEME_KEY) || 'dark';
     const kd = localStorage.getItem(GRAPH_DARK_KEY);
     if (kd !== null) keepDark = kd === '1';
   } catch (_) { /* ignore */ }
