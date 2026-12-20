@@ -13,6 +13,22 @@
         "uriFormat": "%s?connect=1",
         "action": "openExternally"
       }
+    },
+    {
+      "name": "Run Arise for phone (hub Wi-Fi)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/server.mjs",
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "serverReadyAction": {
+        "pattern": "Arise Test Platform ready at (http://\\S+)",
+        "uriFormat": "%s?connect=1",
+        "action": "openExternally"
+      },
+      "args": [
+        "--phone"
+      ]
     }
   ]
 }

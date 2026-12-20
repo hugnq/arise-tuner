@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node server.mjs",
     "start": "node server.mjs",
-    "test": "node tests/arise-sync.mjs && node tests/backup.mjs"
+    "phone": "node server.mjs --phone",
+    "test": "node tests/arise-sync.mjs && node tests/backup.mjs && node tests/server.mjs"
   },
   "engines": {
     "node": ">=18"
