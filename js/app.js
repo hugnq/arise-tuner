@@ -4,15 +4,15 @@
 // 10–12 Hz DOM Throttler • Dirty-Flag RAF Loop • Sessions • Theme • Shortcuts
 // ============================================================================
 
-import {generateJavaWebSocketStub} from './protocol.js?v=24';
-import {PanelsBridge, TESTER_GROUP, SHOOTER_GROUP, INTAKE_GROUP, TURRET_GROUP, ARISE_SHOOTER_GROUP, MATCH_GROUP} from './panels-bridge.js?v=24';
-import {mountMechanismTester} from './tester.js?v=24';
-import { TelemetryStore, TELEMETRY_CHANNELS, tpsToRpm, rpmToTps } from './telemetry.js?v=24';
-import { DualFlywheelSimulator } from './simulator.js?v=24';
-import { TelemetryChart, TurretChart, LutChart, CompareChart, exportPortfolioPng } from './charts.js?v=24';
-import { ShooterLUTManager } from './lut.js?v=24';
-import { analyzeVelocityResponse, recommendPidfGains, AutonomousShooterTuner, formatGain10, round10, scoreVelocityResponse, clampBallCount, fireCommandForBallCount, formatShooterJavaPidf, clampAutoTuneDurationSec } from './shooter-tuner.js?v=24';
-import { analyzeTurretResponse, recommendTurretGains, AutonomousTurretTuner, scoreTurretResponse, formatTurretJavaPidf, clampTurretAutoDurationSec } from './turret-tuner.js?v=24';
+import {generateJavaWebSocketStub} from './protocol.js?v=25';
+import {PanelsBridge, TESTER_GROUP, SHOOTER_GROUP, INTAKE_GROUP, TURRET_GROUP, ARISE_SHOOTER_GROUP, MATCH_GROUP} from './panels-bridge.js?v=25';
+import {mountMechanismTester} from './tester.js?v=25';
+import { TelemetryStore, TELEMETRY_CHANNELS, tpsToRpm, rpmToTps } from './telemetry.js?v=25';
+import { DualFlywheelSimulator } from './simulator.js?v=25';
+import { TelemetryChart, TurretChart, LutChart, CompareChart, exportPortfolioPng } from './charts.js?v=25';
+import { ShooterLUTManager } from './lut.js?v=25';
+import { analyzeVelocityResponse, recommendPidfGains, AutonomousShooterTuner, formatGain10, round10, scoreVelocityResponse, clampBallCount, fireCommandForBallCount, formatShooterJavaPidf, clampAutoTuneDurationSec } from './shooter-tuner.js?v=25';
+import { analyzeTurretResponse, recommendTurretGains, AutonomousTurretTuner, scoreTurretResponse, formatTurretJavaPidf, clampTurretAutoDurationSec } from './turret-tuner.js?v=25';
 
 const HUB_ADDRESS_KEY = 'arise39081_desktop_hub_v1';
 const DEFAULT_HUB_ADDRESS = '192.168.43.1:8001';
@@ -407,7 +407,7 @@ function updateLiveStatus() {
   masterButton.className = master ? 'btn btn-amber sm' : 'btn btn-primary sm';
   document.getElementById('btnClearEmergency').disabled = !wsClient.ready || !emergency;
   document.getElementById('livePhase').textContent = !wsClient.ready ? 'Panels disconnected'
-    : !frame ? 'Waiting for Combined Mechanism Testing'
+    : !frame ? (wsClient.versionMismatch ? 'Unsupported telemetry version' : 'Waiting for Combined Mechanism Testing')
     : emergency ? 'Emergency stop' : frame.lines?.[0]?.replace(/^Master: /,'') || frame.phase;
   document.getElementById('masterDot').className = 'status-dot' + (emergency ? ' fault' : frame && master ? ' armed' : '');
   document.getElementById('masterHint').textContent = !frame || frame.phase !== 'RUNNING'
@@ -554,6 +554,14 @@ function renderRobotTune(tune) {
   if (changed && tune.detail && tune.state !== 'IDLE') appendLog(tune.detail);
 }
 
+function renderVersionWarning() {
+  const mismatch = wsClient.versionMismatch;
+  document.getElementById('versionBanner').classList.toggle('hidden', appState.simMode || !mismatch);
+  if (!mismatch) return;
+  document.getElementById('versionReceived').textContent = mismatch.received;
+  document.getElementById('versionExpected').textContent = mismatch.expected;
+}
+
 function onPanelsEvent(type, data) {
   if (type === 'opmode') {
     renderOpModes(data);
@@ -568,6 +576,10 @@ function onPanelsEvent(type, data) {
     document.getElementById('linkLostBanner').classList.toggle('hidden', appState.simMode || wsClient.status !== 'STALE');
     store.dirty = true;
     renderOpModes();
+  } else if (type === 'version') {
+    renderVersionWarning();
+    if (data) appendLog(`Telemetry ignored: hub sent version ${data.received}, dashboard expects ${data.expected}.`);
+    updateLiveStatus();
   } else if (type === 'config') {
     updateLiveConfig();
   } else if (type === 'changes') {
@@ -603,7 +615,9 @@ function onPanelsEvent(type, data) {
     }
     appState.shooterRunning = !!data.shooterActive;
     ingestTelemetryFrame({...data,timestampMs:Number.isFinite(data.timestampMs) ? data.timestampMs + robotClockOffset : performance.now(),live:true});
-    if (appState.lockVisionLut && data.hiveScorable && Number.isFinite(data.distM) &&
+    // Only the page that already owns control may follow vision. Without the lease check,
+    // merely connecting to an armed robot would write setpoints and take over control.
+    if (wsClient.leaseActive && appState.lockVisionLut && data.hiveScorable && Number.isFinite(data.distM) &&
         data.masterEnable && !data.tune?.active && !data.fireActive && performance.now() - lastVisionWrite > 250) {
       const solution = lutMgr.solveMovingShot(data.distM,appState.lead.vx,appState.lead.vy,appState.lead.omega);
       const rpm = clampSoftLimit(tpsToRpm(solution.targetVel,appState.tpr,appState.gearRatio),0,
@@ -821,6 +835,7 @@ function setAppMode(simulation) {
   updateConnectionUI(wsClient.status);
   updateLiveStatus();
   document.getElementById('linkLostBanner').classList.toggle('hidden',simulation || wsClient.status !== 'STALE');
+  renderVersionWarning();
   store.dirty = true;
 }
 

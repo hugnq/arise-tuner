@@ -7,7 +7,7 @@
   <link rel="icon" href="data:," />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ARISE 39081 • BIOBUZZ Control &amp; Calibration</title>
-  <link rel="stylesheet" href="styles.css?v=24" />
+  <link rel="stylesheet" href="styles.css?v=25" />
 </head>
 <body data-mode="live">
 
@@ -52,6 +52,10 @@
 <!-- Link-Lost Safety Banner -->
 <div class="safety-banner hidden" id="linkLostBanner" role="alert">
   <strong>Connection lost</strong> — Live updates paused. Reconnecting to Panels…</div>
+
+<!-- Telemetry protocol mismatch: frames are ignored until a supported version arrives -->
+<div class="safety-banner hidden" id="versionBanner" role="alert">
+  <strong>Telemetry version not supported</strong> — The hub sent version <span id="versionReceived">–</span>, but this dashboard expects version <span id="versionExpected">–</span>. Live data is being ignored. Update the dashboard or the robot app so they match.</div>
 
 <!-- Merged Live OpMode & Master Control Bar -->
 <div class="live-command-bar live-only unified-live-bar" id="liveCommandBar">
@@ -1394,8 +1398,8 @@
     </fieldset>
   </div>
 </main>
-<script type="module" src="js/app.js?v=24"></script>
-<script type="module" src="js/tune-parts.js?v=24"></script>
+<script type="module" src="js/app.js?v=25"></script>
+<script type="module" src="js/tune-parts.js?v=25"></script>
 </body>
 </html>
 

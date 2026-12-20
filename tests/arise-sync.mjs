@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
-import {PanelsBridge,TESTER_GROUP,SHOOTER_GROUP} from '../js/panels-bridge.js';
+import {PanelsBridge,TESTER_GROUP,SHOOTER_GROUP,TELEMETRY_VERSION} from '../js/panels-bridge.js';
 import {TelemetryStore} from '../js/telemetry.js';
 import {ShooterLUTManager} from '../js/lut.js';
 import {DualFlywheelSimulator} from '../js/simulator.js';
@@ -76,6 +76,37 @@ socket.receive('newConfigurables',socket.sent.at(-1).data);
 socket.receive('ariseTelemetry',{version:1,phase:'RUNNING',velL:1200,velR:1210});
 assert.equal(bridge.live,true);
 assert.equal(bridge.telemetry.velL,1200);
+
+// ---- Unsupported telemetry versions: warned about, ignored as data, cleared by valid telemetry ----
+const versionEvents = [];
+let telemetryEvents = 0;
+const unsubscribe = bridge.subscribe((type,data) => {
+  if (type === 'version') versionEvents.push(data);
+  if (type === 'telemetry') telemetryEvents++;
+});
+const sentBeforeVersions = socket.sent.length;
+const badVersion = (data,received) => {
+  socket.receive('ariseTelemetry',data);
+  assert.deepEqual(bridge.versionMismatch,{received,expected:String(TELEMETRY_VERSION)});
+};
+assert.equal(bridge.versionMismatch,null);
+badVersion({version:2,phase:'RUNNING',velL:9999},'2');
+badVersion({version:2,phase:'RUNNING',velL:9999},'2');
+assert.equal(versionEvents.length,1,'A repeated mismatch is reported once');
+badVersion({version:'1',velL:9999},'"1"');
+badVersion({velL:9999},'none');
+badVersion(null,'none');
+badVersion({version:'x'.repeat(500)},'"' + 'x'.repeat(39));
+assert.equal(telemetryEvents,0,'Unsupported frames never reach telemetry listeners');
+assert.equal(bridge.telemetry.velL,1200,'Unsupported frames never replace valid data');
+assert.equal(socket.sent.length,sentBeforeVersions,'A mismatch never writes to the robot');
+socket.receive('ariseTelemetry',{version:TELEMETRY_VERSION,phase:'RUNNING',velL:1300,velR:1310});
+assert.equal(bridge.versionMismatch,null);
+assert.equal(versionEvents.at(-1),null,'Valid telemetry clears the warning');
+assert.equal(telemetryEvents,1);
+assert.equal(bridge.telemetry.velL,1300);
+badVersion({version:3},'3');
+unsubscribe();
 socket.receive('newConfigurables',[{id:'master',newValueString:'false'}]);
 assert.equal(bridge.leaseActive,false);
 bridge.writeGroup(TESTER_GROUP,{emergencyStop:true,masterEnable:false});
@@ -84,7 +115,14 @@ socket.close();
 await wait(550);
 assert.equal(sockets.length,2);
 assert.equal(bridge.ready,false);
+assert.equal(bridge.versionMismatch,null,'Losing the link clears the warning');
+// Connecting to a robot whose master is already enabled must not write or take control.
+groups[TESTER_GROUP].find(field => field.id === 'master').value = 'true';
 sockets[1].receive('configurables',groups);
+sockets[1].receive('ariseTelemetry',{version:TELEMETRY_VERSION,phase:'RUNNING',masterEnable:true});
+await wait(450);
+assert.equal(sockets[1].sent.length,0,'Connecting sends nothing');
+assert.equal(bridge.leaseActive,false);
 assert.equal(bridge.ready,true);
 bridge.disconnect();
 assert.equal(bridge.status,'OFFLINE');
@@ -434,6 +472,6 @@ assert.ok(turretJava.includes('PIDFCoefficients pidfValue'));
 assert.ok(turretJava.includes('CCW_F = ' + formatGain10(turretAutoRes.gains.ccwF)));
 assert.ok(turretJava.includes('CW_F = ' + formatGain10(turretAutoRes.gains.cwF)));
 
-console.log('Passed: shared configuration registry, live controls, watchdog, reconnect, missing telemetry, CSV, separate LUTs, Shooter Tune (Manual/Auto/1-4 Balls), Smart Graph Auto-Zoom, Turret Tune (Manual/Auto/Auto-Zoom), and Java PIDF Exporters.');
+console.log('Passed: shared configuration registry, live controls, telemetry version warning, read-only connect, watchdog, reconnect, missing telemetry, CSV, separate LUTs, Shooter Tune (Manual/Auto/1-4 Balls), Smart Graph Auto-Zoom, Turret Tune (Manual/Auto/Auto-Zoom), and Java PIDF Exporters.');
 process.exit(0);
 

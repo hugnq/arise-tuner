@@ -1,4 +1,4 @@
-import {connectPanels} from './protocol.js?v=24';
+import {connectPanels} from './protocol.js?v=25';
 
 export const TESTER_GROUP = 'CombinedMechanismTesting';
 export const SHOOTER_GROUP = 'SFShooterConfig';
@@ -7,6 +7,8 @@ export const TURRET_GROUP = 'TurretConfig';
 export const ARISE_SHOOTER_GROUP = 'AriseShooterConfig';
 export const MATCH_GROUP = 'AriseMatchConfig';
 export const OPMODE_PLUGIN = 'com.bylazar.opmodecontrol';
+/** Must match frame.put("version", …) in the robot's CombinedMechanismTesting. */
+export const TELEMETRY_VERSION = 1;
 
 export function validConfigValue(field, value) {
   if (field.possibleValues) return field.possibleValues.includes(value);
@@ -39,6 +41,7 @@ export class PanelsBridge {
     this.lastError = '';
     this.telemetry = null;
     this.telemetryAt = 0;
+    this.versionMismatch = null; // {received, expected} while the hub sends unsupported telemetry
     this.opModes = [];
     this.activeOpMode = null;
     this.opModePending = null;
@@ -51,6 +54,13 @@ export class PanelsBridge {
 
   emit(type, data) {
     for (const listener of this.listeners) listener(type, data);
+  }
+
+  /** Pass null to clear. Emits only when the mismatch actually changes. */
+  setVersionMismatch(received) {
+    if ((this.versionMismatch?.received ?? null) === received) return;
+    this.versionMismatch = received === null ? null : {received, expected:String(TELEMETRY_VERSION)};
+    this.emit('version', this.versionMismatch);
   }
 
   setStatus(status, detail = '') {
@@ -116,6 +126,7 @@ export class PanelsBridge {
 
   resetLink() {
     this.releaseLease();
+    this.setVersionMismatch(null);
     this.session = 0;
     this.send = null;
     this.telemetry = null;
@@ -197,7 +208,12 @@ export class PanelsBridge {
       this.emit('changes', changes);
     } else if (messageID === 'telemetryPacket' && Array.isArray(data)) {
       if (data.some(line => typeof line === 'string' && line.startsWith('Master: '))) this.emit('lines', data);
-    } else if (messageID === 'ariseTelemetry' && data?.version === 1) {
+    } else if (messageID === 'ariseTelemetry') {
+      if (data?.version !== TELEMETRY_VERSION) {
+        this.setVersionMismatch(data?.version == null ? 'none' : JSON.stringify(data.version).slice(0, 40));
+        return;
+      }
+      this.setVersionMismatch(null);
       this.telemetry = data;
       this.telemetryAt = performance.now();
       this.emit('telemetry', data);
