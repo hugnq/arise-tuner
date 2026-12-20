@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <base href="./" />
+  <script>if (location.pathname === "/arise") document.querySelector("base").href = "/arise/";</script>
+  <link rel="icon" href="data:," />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARISE 39081 • BIOBUZZ Control &amp; Calibration</title>
+  <link rel="stylesheet" href="styles.css?v=22" />
+</head>
+<body data-mode="live">
+
+<!-- ==================== PERSISTENT TOP BAR ==================== -->
+<header class="topbar">
+  <div class="topbar-group topbar-brand">
+    <div class="brand-mark">
+      <span class="brand-title">ARISE 39081</span>
+      <span class="brand-sub">BIOBUZZ • Tune</span>
+    </div>
+    <!-- Page nav is hidden in the single-page Tune UI; the LUT / Sessions / Mechanisms pages and their JS are kept intact. -->
+    <nav class="spa-nav" id="spaNav" aria-label="Primary Views" hidden>
+      <button class="spa-tab active" data-page="tune" id="navTune">Tune &amp; telemetry</button>
+      <button class="spa-tab" data-page="lut" id="navLut">LUT &amp; lead</button>
+      <button class="spa-tab" data-page="sessions" id="navSessions">Sessions &amp; portfolio</button>
+      <button class="spa-tab" data-page="mechanisms" id="navMechanisms">Mechanisms &amp; Panels</button>
+    </nav>
+  </div>
+
+  <div class="topbar-group topbar-conn">
+    <div class="ws-box">
+      <input type="text" id="wsHostInput" class="ws-input" aria-label="Control Hub address" title="Control Hub HTTP host and port; Panels WebSocket uses port 8002" />
+
+      <button class="btn btn-outline sm" id="btnWsConnect">Connect</button>
+      <a class="btn btn-outline sm" id="nativePanelsLink" href="http://192.168.43.1:8001/" target="_blank" rel="noopener" style="text-decoration:none;" title="Open native FTC Panels">Panels ↗</a>
+    </div>
+    <span class="status-pill offline" id="watchdogPill" title="Native Panels configuration and control link">
+      <span class="status-dot"></span>
+      <span id="watchdogText">Offline</span>
+    </span>
+    <button class="btn btn-outline sm" id="btnSimToggle" title="Toggle high-fidelity offline dual-flywheel simulator">Sim: OFF</button>
+  </div>
+
+  <div class="topbar-group topbar-metrics">
+    <span class="metric-pill">Loop <strong class="tnum" id="hdrLoopMs">--</strong> ms</span>
+    <span class="metric-pill" id="hdrBattPill">Batt <strong class="tnum" id="hdrBattV">--</strong> V</span>
+    <button class="btn btn-outline sm icon-btn" id="btnThemeToggle" title="Toggle Dark / Light Pit Mode">☀ Light</button>
+    <button class="btn btn-estop" id="btnEstop" title="Immediate zero-power kill across all mechanisms [Space]">Stop all [Space]</button>
+  </div>
+</header>
+
+<!-- Link-Lost Safety Banner -->
+<div class="safety-banner hidden" id="linkLostBanner" role="alert">
+  <strong>Connection lost</strong> — Live updates paused. Reconnecting to Panels…</div>
+
+<!-- Merged Live OpMode & Master Control Bar -->
+<div class="live-command-bar live-only unified-live-bar" id="liveCommandBar">
+  <div class="opmode-select">
+    <label for="opModeSelect">OpMode</label>
+    <select id="opModeSelect" disabled><option value="">Waiting for Panels</option></select>
+    <span id="opModeStatus" class="badge neutral" role="status">Offline</span>
+  </div>
+  <div class="live-command-actions">
+    <button id="btnOpModeInit" class="btn btn-outline sm" disabled>Init</button>
+    <button id="btnOpModeStart" class="btn btn-primary sm" disabled>Start</button>
+    <button id="btnOpModeStop" class="btn btn-danger sm" disabled>Stop</button>
+  </div>
+  <div class="bar-divider"></div>
+  <div class="live-state">
+    <span class="status-dot" id="masterDot"></span>
+    <strong id="livePhase">Waiting for Combined Mechanism Testing</strong>
+    <span id="masterHint" class="muted-txt">Center turret before INIT</span>
+  </div>
+  <div class="live-command-actions">
+    <button class="btn btn-primary sm" id="btnMaster" disabled>Enable master</button>
+    <button class="btn btn-outline sm" id="btnClearEmergency" disabled>Clear E-Stop</button>
+  </div>
+</div>
+
+<!-- 4-Step Live Readiness Stepper (auto-hides once Ready to Tune) -->
+<div class="readiness-stepper live-only" id="liveReadinessStepper" aria-label="Robot Readiness">
+  <span class="step-pill active" id="readyStep1"><strong>1</strong> Connect</span>
+  <span class="step-arrow">→</span>
+  <span class="step-pill" id="readyStep2"><strong>2</strong> Init / Start OpMode</span>
+  <span class="step-arrow">→</span>
+  <span class="step-pill" id="readyStep3"><strong>3</strong> Enable Master</span>
+  <span class="step-arrow">→</span>
+  <span class="step-pill" id="readyStep4"><strong>4</strong> Ready to Tune</span>
+</div>
+<!-- ==================== PAGE 1: TUNE & TELEMETRY ==================== -->
+<main class="spa-page active" id="page-tune">
+  <!-- Prominent Top-Level Subsystem Switcher: Shooter Tune vs Turret Tune -->
+  <div class="tune-subsys-bar" id="tuneSubsystemBar" role="tablist" aria-label="Tuning Subsystem">
+    <div class="tune-subsys-tabs">
+      <button type="button" class="tune-subsys-btn active" id="btnSubsysShooter" data-subsys="shooter" role="tab" aria-selected="true">🎯 Shooter Tune</button>
+      <button type="button" class="tune-subsys-btn" id="btnSubsysTurret" data-subsys="turret" role="tab" aria-selected="false">🧭 Turret Tune</button>
+    </div>
+    <span class="muted-txt tnum" id="tuneSubsysHint">Dual-flywheel velocity PIDF &amp; burst recovery</span>
+    <div class="tune-subsys-actions">
+      <div class="snapshot-inline" id="snapshotInline" title="Save the current gains, KPIs and curves as a snapshot">
+        <input type="text" id="inSessionName" placeholder="Snapshot name…" aria-label="Snapshot name" />
+        <button class="btn btn-primary sm" id="btnSaveSession">Save Snapshot</button>
+        <span class="badge neutral" id="sessionCountBadge">0 Saved</span>
+      </div>
+      <button type="button" class="btn btn-outline sm" id="btnCompactHeader" title="Collapse Vision/Safety &amp; Live Measurement strips for maximum graph height">Compact Header</button>
+      <button type="button" class="btn btn-outline sm" id="btnFocusGraph" title="Expand graph full-width and hide sidebar [F]">⛶ Focus Graph</button>
+    </div>
+  </div>
+
+  <!-- Vision & Match-Safety Strip -->
+  <section class="safety-strip" aria-label="Vision and match safety">
+    <div class="strip-item">
+      <span class="strip-k">AprilTag</span>
+      <strong class="strip-v tnum" id="visTagId">--</strong>
+    </div>
+    <div class="strip-item">
+      <span class="strip-k">Dist</span>
+      <strong class="strip-v tnum" id="visDistM">-- m</strong>
+    </div>
+    <div class="strip-item">
+      <span class="strip-k">tx</span>
+      <strong class="strip-v tnum" id="visTxDeg">--°</strong>
+    </div>
+    <div class="strip-item">
+      <span class="strip-k">HIVE Roll</span>
+      <strong class="strip-v tnum" id="visRollDeg">--°</strong>
+      <span class="strip-sub tnum" id="visRollRate">(0°/s)</span>
+    </div>
+
+    <div class="strip-divider"></div>
+
+    <div class="interlock-badge locked" id="shootInterlockBadge" title="Scorable only when |roll| &lt; 90° and |dRoll/dt| below stability threshold">
+      LOCKED: NO HIVE TAG
+    </div>
+
+    <div class="strip-divider"></div>
+
+    <div class="strip-item">
+      <span class="strip-k">POLLEN (G407)</span>
+      <strong class="strip-v tnum" id="visPollenBadge">0 / 4</strong>
+    </div>
+    <div class="strip-item nectar-item" id="nectarStripItem">
+      <span class="strip-k">G408 NECTAR</span>
+      <strong class="strip-v" id="visNectarBadge">CLEAR</strong>
+      <button class="btn btn-outline xs" id="btnStripEject" title="Trigger EJECT_INTAKE to purge opponent NECTAR">Test Eject</button>
+    </div>
+
+    <div class="strip-spacer"></div>
+    <div class="strip-item compact">
+      <span class="strip-k">Mode</span>
+      <strong class="strip-v" id="visControlMode">CUSTOM</strong>
+    </div>
+  </section>
+
+  <section class="live-only live-measurements" aria-label="Live mechanism readings">
+    <div><span>Flywheel</span><strong id="liveRpm">— RPM</strong></div>
+    <div><span>Hood angle</span><strong id="liveHood">— °</strong></div>
+    <div><span>Turret angle</span><strong id="liveTurret">— °</strong></div>
+    <div><span>Intake current</span><strong id="liveIntakeCurrent">— A</strong></div>
+    <div><span>Estimated pollen</span><strong id="livePollen">—</strong></div>
+    <div><span>Sampler</span><strong id="liveSampler">Waiting</strong></div>
+  </section>
+  <!-- Prominent Live Auto-Tune Status Banner (appears during Shooter or Turret Auto Tune) -->
+  <div class="autotune-banner hidden" id="autoTuneBanner" role="status" aria-live="polite">
+    <div class="autotune-banner-info">
+      <div class="autotune-banner-top">
+        <span class="badge warn" id="autoTuneBannerTag">AUTO TUNE ACTIVE</span>
+        <strong id="autoTuneBannerTitle">Iter 1 / 16</strong>
+        <span class="tnum" id="autoTuneBannerError">Error —</span>
+      </div>
+      <div class="autotune-progress-track">
+        <div class="autotune-progress-fill" id="autoTuneBannerBar" style="width:6%;"></div>
+      </div>
+    </div>
+    <button type="button" class="btn btn-danger autotune-abort-btn" id="btnBannerAbortAutoTune">■ ABORT AUTO TUNE</button>
+  </div>
+
+  <!-- Main 2-Column Shooter Tune Workspace -->
+  <div class="tune-layout" id="shooterTuneWorkspace">
+    <!-- Left Column: Dual-Y Graph + Channels + 2-Row KPI Strip -->
+    <section class="tune-main">
+      <!-- Streamlined Graph Toolbar -->
+      <div class="graph-toolbar">
+        <div class="tb-group">
+          <button class="btn btn-outline sm" id="btnGraphPause" title="Pause or Resume live plotting [P]">Pause [P]</button>
+          <button class="btn btn-outline sm" id="btnGraphClear">Clear</button>
+          <button class="btn btn-outline sm" id="btnStepTest" title="Apply safe velocity step and measure step KPIs [T]">Step Test [T]</button>
+        </div>
+
+        <div class="tb-group">
+          <div class="seg" role="group" aria-label="Time Window">
+            <button class="seg-btn" data-win="5">5s</button>
+            <button class="seg-btn active" data-win="10">10s</button>
+            <button class="seg-btn" data-win="30">30s</button>
+          </div>
+          <div class="seg" role="group" aria-label="Velocity Units">
+            <button class="seg-btn active" data-unit="tps" id="btnUnitTps">ticks/s</button>
+            <button class="seg-btn" data-unit="rpm" id="btnUnitRpm">RPM</button>
+          </div>
+          <label class="inline-check" title="Automatically zoom Y-axis around active/target velocity to reveal fine error and oscillations">
+            <input type="checkbox" id="chkAutoZoom" checked />
+            <span>Auto-Zoom</span>
+          </label>
+          <details class="tb-dropdown" id="shooterMoreMenu">
+            <summary class="btn btn-outline sm">More / Export ▾</summary>
+            <div class="tb-dropdown-panel">
+              <button type="button" class="tb-menu-item" id="btnPinGhost">📌 Pin Ghost Overlay</button>
+              <button type="button" class="tb-menu-item hidden" id="btnClearGhost">✕ Clear Ghost</button>
+              <label class="tb-menu-check"><input type="checkbox" id="chkKeepGraphDark" /> Dark Graph Canvas</label>
+              <div class="tb-menu-sep"></div>
+              <button type="button" class="tb-menu-item" id="btnQuickPng">🖼 Export Portfolio PNG</button>
+              <button type="button" class="tb-menu-item" id="btnQuickCsv">📄 Export Telemetry CSV</button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <!-- Dual-Y Oscilloscope Canvas -->
+      <div class="canvas-shell" id="telemetryCanvasWrap">
+        <canvas id="telemetryCanvas"></canvas>
+        <div class="canvas-hud tnum" id="telemetryHud">Idle • 0 pts • 10s</div>
+        <div class="canvas-tooltip hidden tnum" id="telemetryTooltip"></div>
+      </div>
+
+      <!-- Channel Toggles -->
+      <div class="channel-strip" id="channelStrip"></div>
+
+      <!-- 2-Row Compact KPI Strip -->
+      <div class="kpi-grid">
+        <div class="kpi-row-label">Step Response</div>
+        <div class="kpi-card">
+          <span class="kpi-k">Rise Time (10–90%)</span>
+          <strong class="kpi-v tnum" id="kpiRise">-- ms</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k">Overshoot</span>
+          <strong class="kpi-v tnum" id="kpiOver">-- %</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k">Settling (±2%)</span>
+          <strong class="kpi-v tnum" id="kpiSettle">-- ms</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k">Steady-State Error</span>
+          <strong class="kpi-v tnum" id="kpiSse">--</strong>
+        </div>
+
+        <div class="kpi-row-label" id="kpiRecoveryLabel">POLLEN Burst</div>
+        <div class="kpi-card">
+          <span class="kpi-k">Max Vel Drop</span>
+          <strong class="kpi-v tnum" id="kpiBurstDrop">--</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k">Recovery (±2%)</span>
+          <strong class="kpi-v tnum" id="kpiBurstRec">-- ms</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k" id="kpiBurstLabel">4-Ball Burst Time</span>
+          <strong class="kpi-v tnum" id="kpiBurstTotal">-- s</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k" id="kpiMotorDiffLabel">Dual-Wheel Diff |L−R|</span>
+          <strong class="kpi-v tnum" id="kpiSyncDiff">--</strong>
+        </div>
+      </div>
+    </section>
+
+      <!-- Draggable Resizable Divider -->
+      <div class="tune-resizer" data-resizer="shooter" title="Drag to resize graph and sidebar" role="separator" aria-orientation="vertical"></div>
+
+      <!-- Right Control Sidebar (3 Fixed Sub-Tabs) -->
+      <aside class="tune-sidebar tune-sidebar-stacked">
+      <div class="subtab-bar" role="tablist" hidden>
+        <button class="subtab-btn active" data-subtab="control" role="tab">Control</button>
+        <button class="subtab-btn" data-subtab="pidf" role="tab">PIDF &amp; SysId</button>
+        <button class="subtab-btn" data-subtab="hardware" role="tab">Hardware &amp; Log</button>
+      </div>
+
+      <!-- SUB-TAB 1: CONTROL -->
+      <div class="subtab-pane active" id="subtab-control">
+        <!-- POLLEN Magazine & Burst Card -->
+        <div class="card">
+          <div class="card-hdr">
+            <span>POLLEN Magazine (G407 Cap = 4)</span>
+            <span class="badge neutral tnum" id="magCountBadge">4 Loaded</span>
+          </div>
+          <div class="mag-slots" id="magSlots">
+            <button class="mag-slot loaded" data-slot="0" title="Toggle Slot 1 (Empty / POLLEN)"><span>1</span><small>POLLEN</small></button>
+            <button class="mag-slot loaded" data-slot="1" title="Toggle Slot 2 (Empty / POLLEN)"><span>2</span><small>POLLEN</small></button>
+            <button class="mag-slot loaded" data-slot="2" title="Toggle Slot 3 (Empty / POLLEN)"><span>3</span><small>POLLEN</small></button>
+            <button class="mag-slot loaded" data-slot="3" title="Toggle Slot 4 (Empty / POLLEN)"><span>4</span><small>POLLEN</small></button>
+          </div>
+          <div class="btn-row3 mt6">
+            <button class="btn btn-primary sm motion-ctl" id="btnFire1">Fire 1</button>
+            <button class="btn btn-amber sm motion-ctl" id="btnFire4">Fire 4-Burst</button>
+            <button class="btn btn-outline sm" id="btnSimHiveTip" title="Simulate HIVE Cell tipping past 90°">Sim HIVE Tip</button>
+          </div>
+          <div class="sim-inject-row mt6">
+            <button class="btn btn-outline xs live-only" id="btnAutoPollen">Auto count</button>
+            <button class="btn btn-outline xs live-only" id="btnAbortBurst">Abort feed</button>
+            <button class="btn btn-outline xs" id="btnSimG407" title="Simulate 5th-ball G407 overload">+5th Ball (G407)</button>
+            <button class="btn btn-outline xs" id="btnSimG408" title="Simulate opponent NECTAR intake (G408)">Inject NECTAR (G408)</button>
+            <label class="inline-check xs-check">
+              <input type="checkbox" id="chkAutoEjectNectar" checked />
+              <span>Auto-Eject</span>
+            </label>
+          </div>
+          <p class="muted-txt live-only" id="liveFireStatus">Select or estimate magazine count before testing shots.</p>
+          <label class="inline-check live-only"><input type="checkbox" id="chkHiveLock" checked/> Require HIVE lock</label>
+          <div class="field-grid2 live-only mt6">
+            <label class="field">Alliance<select id="selMatchAlliance"><option value="RED">Red</option><option value="BLUE">Blue</option></select></label>
+            <label class="field">Scoring side<select id="selMatchSide"><option value="false">Opposite</option><option value="true">Audience</option></select></label>
+          </div>
+        </div>
+
+        <!-- Shooter / Hood / Turret Setpoints -->
+        <div class="card">
+          <div class="card-hdr">
+            <span>Shooter • Hood • Turret</span>
+            <label class="inline-check">
+              <input type="checkbox" id="chkLockVisionLut" />
+              <span>Lock to Vision LUT</span>
+            </label>
+          </div>
+          <div class="live-only live-shooter-mode">
+            <label class="field">Shooter mode
+              <select id="liveShooterMode"><option value="RPM">RPM (BangBang + PIDF)</option><option value="POWER">Raw power</option></select>
+            </label>
+            <label class="field">Raw power
+              <input type="number" id="liveShooterPower" min="-1" max="1" step="0.05" value="0"/>
+            </label>
+          </div>
+
+
+          <div class="ctl-row">
+            <span class="ctl-lbl">Target Vel <small id="lblTargetUnit">(ticks/s)</small></span>
+            <input type="range" id="slTargetVel" min="0" max="5600" step="25" value="3300" />
+            <input type="number" id="inTargetVel" class="tnum" step="25" value="3300" />
+          </div>
+
+          <div class="ctl-row">
+            <span class="ctl-lbl">Hood (°)</span>
+            <input type="range" id="slHoodDeg" min="0" max="18" step="0.5" value="0" />
+            <input type="number" id="inHoodDeg" class="tnum" min="0" max="18" step="0.5" value="0" />
+          </div>
+          <div class="soft-limit-bar">
+            <div class="soft-limit-fill" id="barHoodFill"></div>
+            <span class="soft-limit-txt tnum" id="txtHoodLimit">Soft Limit: 0° – 18°</span>
+          </div>
+
+          <div class="ctl-row mt6">
+            <span class="ctl-lbl">Turret (°)</span>
+            <input type="range" id="slTurretDeg" min="-170" max="170" step="1" value="0" />
+            <input type="number" id="inTurretDeg" class="tnum" step="1" value="0" />
+          </div>
+          <div class="soft-limit-bar">
+            <div class="soft-limit-fill" id="barTurretFill"></div>
+            <span class="soft-limit-txt tnum" id="txtTurretLimit">Cable-Guard: −170° to +170°</span>
+          </div>
+          <div class="warn-line hidden" id="turretWrapWarn"></div>
+
+          <div>
+          <div class="ctl-row mt6">
+            <span class="ctl-lbl">Extender (in)</span>
+            <input type="range" id="slLiftIn" min="0" max="14" step="0.25" value="0" />
+            <input type="number" id="inLiftIn" class="tnum" step="0.25" value="0" />
+          </div>
+          <div class="soft-limit-bar">
+            <div class="soft-limit-fill" id="barLiftFill"></div>
+            <span class="soft-limit-txt tnum" id="txtLiftLimit">Envelope 18×24×29 in • Max 14.0 in</span>
+          </div></div>
+          <div class="btn-row2 mt6 live-only">
+            <button class="btn btn-outline sm" id="btnRampInsert">Ramp insert</button>
+            <button class="btn btn-outline sm" id="btnRampNormal">Ramp normal</button>
+          </div>
+
+          <div class="btn-row2 mt8">
+            <button class="btn btn-primary sm motion-ctl" id="btnSendSetpoints">▶ Run Shooter</button>
+            <button class="btn btn-danger sm" id="btnStopShooter">■ Stop Shooter</button>
+          </div>
+          <div class="btn-row2 mt6 live-only">
+            <button class="btn btn-primary sm motion-ctl" id="btnRunTurret">Enable turret</button>
+            <button class="btn btn-outline sm" id="btnStopTurret">Stop turret</button>
+          </div>
+          <div class="live-only mt6" id="controlMechStatusBox" style="font-size:11px;line-height:1.4;color:var(--text-muted);background:var(--bg-subtle,rgba(128,128,128,0.08));border-radius:6px;padding:6px 8px;">
+            <div id="ctrlShooterStatus">Shooter/Hood: —</div>
+            <div id="ctrlTurretStatus">Turret: —</div>
+          </div>
+        </div>
+
+        <!-- Intake & Transfer Card -->
+        <div class="card">
+          <div class="card-hdr">
+            <span>Intake &amp; transfer</span>
+            <span class="badge neutral" id="transferStateBadge">IDLE</span>
+          </div>
+          <div class="ctl-row">
+            <span class="ctl-lbl">Intake Pwr</span>
+            <input type="range" id="slIntakePwr" min="-1" max="1" step="0.05" value="0.80" />
+            <input type="number" id="inIntakePwr" class="tnum" min="-1" max="1" step="0.05" value="0.80" />
+          </div>
+          <div class="ctl-row">
+            <span class="ctl-lbl" id="transferPowerLabel">Transfer Pwr</span>
+            <input type="range" id="slTransferPwr" min="-1" max="1" step="0.05" value="0.75" />
+            <input type="number" id="inTransferPwr" class="tnum" min="-1" max="1" step="0.05" value="0.75" />
+          </div>
+          <div class="btn-row2 mt6">
+            <button class="btn btn-amber sm motion-ctl" id="btnRunPrimTransfer">⚡ Run Primary + Transfer</button>
+            <button class="btn btn-outline sm motion-ctl" id="btnReverseUnjam">↺ Reverse / Unjam</button>
+          </div>
+          <button class="btn btn-danger sm full-w mt6 live-only" id="btnStopIntake">Stop intake / transfer</button>
+          <p class="muted-txt live-only">The robot uses one shared intake and transfer motor.</p>
+        </div>
+      </div>
+
+      <!-- SUB-TAB 2: PIDF & SYSID (Shooter Tune on top, Gains below with collapsible Advanced FF) -->
+      <div class="subtab-pane" id="subtab-pidf">
+        <!-- Shooter Tune (Manual Tune & Autonomous Auto Tune) — FIRST for instant access -->
+        <div class="card" id="shooterTuneCard">
+          <div class="card-hdr">
+            <span>Shooter Tune</span>
+            <span class="badge neutral" id="sysidStatusBadge">Idle</span>
+          </div>
+
+          <!-- Active (Currently Running) Shooter PIDF Readout -->
+          <div class="active-pidf-box tnum">
+            <div class="active-pidf-hdr">
+              <span>Active PIDF (In Use)</span>
+              <span class="badge ok" id="activeShooterModeTag">CUSTOM</span>
+            </div>
+            <div class="active-pidf-grid">
+              <div><span>kP</span><strong id="activeKP">0.0024000000</strong></div>
+              <div><span>kF</span><strong id="activeKF">0.0021500000</strong></div>
+              <div><span>kI</span><strong id="activeKI">0.0001000000</strong></div>
+              <div><span>kD</span><strong id="activeKD">0.0001200000</strong></div>
+            </div>
+          </div>
+
+          <!-- Clear Mode Selector: Manual Tune vs Auto Tune -->
+          <div class="tune-mode-selector mt6" role="tablist" aria-label="Shooter Tuning Mode">
+            <button type="button" class="tune-mode-btn active" id="btnModeManualTune" data-tune-mode="manual" role="tab" aria-selected="true">Manual Tune</button>
+            <button type="button" class="tune-mode-btn" id="btnModeAutoTune" data-tune-mode="auto" role="tab" aria-selected="false">Auto Tune</button>
+          </div>
+
+          <!-- Target Velocity Input + 1-Click Quick Presets -->
+          <div class="tune-target-row mt6">
+            <label class="field" style="flex:1;">
+              Target Velocity <small id="lblTuneTargetUnit">(ticks/s)</small>
+              <input type="number" id="inTuneTargetVel" class="tnum" min="100" max="5600" step="25" value="3300" />
+            </label>
+            <div class="tune-err-box tnum">
+              <span>Live Error</span>
+              <strong id="tuneVelocityError">—</strong>
+            </div>
+          </div>
+          <div class="preset-row mt6" id="shooterVelPresets" aria-label="Quick velocity presets">
+            <button type="button" class="preset-chip" data-shooter-preset="2500">2500</button>
+            <button type="button" class="preset-chip" data-shooter-preset="3300">3300</button>
+            <button type="button" class="preset-chip" data-shooter-preset="4000">4000</button>
+            <button type="button" class="preset-chip" data-shooter-preset="4500">4500</button>
+          </div>
+
+          <!-- Consecutive Ball Count Selector (0 to 4: 0 = No ball / dry spin) -->
+          <div class="tune-balls-row mt6">
+            <span class="tune-balls-lbl">Balls to Shoot <small id="lblTuneBallsHint">(No ball — dry spin)</small></span>
+            <div class="tune-ball-seg" id="tuneBallSelector" role="group" aria-label="Consecutive balls per tuning run (0 = dry spin)">
+              <button type="button" class="tune-ball-btn active" data-tune-balls="0" aria-pressed="true" title="No ball — dry spin (pure flywheel velocity tuning)">0</button>
+              <button type="button" class="tune-ball-btn" data-tune-balls="1" aria-pressed="false" title="Fire 1 ball">1</button>
+              <button type="button" class="tune-ball-btn" data-tune-balls="2" aria-pressed="false" title="Fire 2 consecutive balls">2</button>
+              <button type="button" class="tune-ball-btn" data-tune-balls="3" aria-pressed="false" title="Fire 3 consecutive balls">3</button>
+              <button type="button" class="tune-ball-btn" data-tune-balls="4" aria-pressed="false" title="Fire 4 consecutive balls">4</button>
+            </div>
+          </div>
+
+          <!-- MODE 1: MANUAL TUNE PANEL -->
+          <div class="tune-mode-pane active" id="panelManualTune">
+            <div class="btn-row2 mt6">
+              <button class="btn btn-primary touch-btn motion-ctl" id="btnManualTuneRun">▶ Run Shooter Test</button>
+              <button class="btn btn-danger touch-btn" id="btnManualTuneStop" disabled>■ Stop Shooter</button>
+            </div>
+
+            <div class="sysid-results mt8">
+              <div class="sysid-meta">
+                <span id="manualTuneProgress">Ready to run test</span>
+                <strong class="tnum" id="manualTuneScore">—</strong>
+              </div>
+              <div class="tune-diag-grid tnum">
+                <div><span>Rise</span><strong id="mtRise">-- ms</strong></div>
+                <div><span>Overshoot</span><strong id="mtOver">-- %</strong></div>
+                <div><span>SS Error</span><strong id="mtSse">--</strong></div>
+                <div><span>Oscillation</span><strong id="mtOsc">-- %</strong></div>
+              </div>
+              <div class="tune-diag-note" id="manualTuneDiagnosis">Run a shooter test to analyze the velocity graph and generate recommended PIDF values.</div>
+
+              <div class="rec-pidf-grid tnum mt6">
+                <div class="rec-pidf-item required">
+                  <div class="rec-pidf-hdr"><span>kP</span><em class="tag-req">REQ</em></div>
+                  <strong id="recKP">—</strong>
+                  <div class="rec-diff" id="diffKP"></div>
+                </div>
+                <div class="rec-pidf-item required">
+                  <div class="rec-pidf-hdr"><span>kF</span><em class="tag-req">REQ</em></div>
+                  <strong id="recKF">—</strong>
+                  <div class="rec-diff" id="diffKF"></div>
+                </div>
+                <div class="rec-pidf-item optional">
+                  <label class="rec-pidf-hdr"><span><input type="checkbox" id="chkApplyKI" /> kI</span><em class="tag-opt">OPT</em></label>
+                  <strong id="recKI">—</strong>
+                  <div class="rec-diff" id="diffKI"></div>
+                </div>
+                <div class="rec-pidf-item optional">
+                  <label class="rec-pidf-hdr"><span><input type="checkbox" id="chkApplyKD" /> kD</span><em class="tag-opt">OPT</em></label>
+                  <strong id="recKD">—</strong>
+                  <div class="rec-diff" id="diffKD"></div>
+                </div>
+              </div>
+
+              <div class="btn-row3 mt6">
+                <button class="btn btn-primary touch-btn" id="btnApplyRecommended" disabled>Apply Suggested</button>
+                <button type="button" class="btn btn-outline touch-btn" id="btnShooterTuneRollback" disabled title="Rollback to previous PIDF if response is worse">↺ Rollback</button>
+                <button type="button" class="btn btn-outline touch-btn" id="btnCopyShooterJava" title="Copy current Shooter PIDF constants as Java code">📋 Java</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- MODE 2: AUTO TUNE PANEL -->
+          <div class="tune-mode-pane" id="panelAutoTune">
+            <div class="autotune-opt-row mt6" aria-label="Optional gains for Shooter Auto Tune">
+              <span class="muted-txt">Auto-adjust:</span>
+              <label class="inline-check"><input type="checkbox" id="chkAutoTuneKI" checked /><span>Tune kI</span></label>
+              <label class="inline-check"><input type="checkbox" id="chkAutoTuneKD" checked /><span>Tune kD</span></label>
+            </div>
+            <div class="autotune-opt-row mt6">
+              <label for="inAutoTuneDuration" class="muted-txt">Auto Tune Duration (5–1000 s)</label>
+              <div style="display:inline-flex;align-items:center;gap:4px;">
+                <input type="number" id="inAutoTuneDuration" class="tnum" min="5" max="1000" step="1" value="30" style="width:72px;text-align:right;" />
+                <span class="muted-txt">sec</span>
+              </div>
+            </div>
+            <div class="btn-row2 mt6">
+              <button class="btn btn-primary touch-btn motion-ctl" id="btnRunAutoTune">⚡ Start Auto Tune</button>
+              <button class="btn btn-danger touch-btn" id="btnAbortTune" disabled>■ Abort</button>
+            </div>
+
+            <div class="sysid-results mt8">
+              <div class="sysid-meta">
+                <span id="tuneProgress">Idle</span>
+                <strong class="tnum" id="autoTuneIter">Iter 0 / 16</strong>
+              </div>
+              <div class="tune-diag-grid tnum">
+                <div><span>SS Error</span><strong id="atSse">--</strong></div>
+                <div><span>MAE</span><strong id="atMae">-- %</strong></div>
+                <div><span>Oscillation</span><strong id="atOsc">-- %</strong></div>
+                <div><span>Overshoot</span><strong id="atOver">-- %</strong></div>
+              </div>
+              <div class="tune-diag-note" id="sysidDetailText">Enter Target Velocity and press Start Auto Tune. Gains apply automatically with no confirmation pauses.</div>
+
+              <div class="rec-pidf-grid tnum mt6">
+                <div class="rec-pidf-item required">
+                  <div class="rec-pidf-hdr"><span>kP</span><em class="tag-req">AUTO</em></div>
+                  <strong id="autoKP">—</strong>
+                </div>
+                <div class="rec-pidf-item required">
+                  <div class="rec-pidf-hdr"><span>kF</span><em class="tag-req">AUTO</em></div>
+                  <strong id="autoKF">—</strong>
+                </div>
+                <div class="rec-pidf-item optional">
+                  <div class="rec-pidf-hdr"><span>kI</span><em class="tag-opt" id="tagAutoKI">AUTO</em></div>
+                  <strong id="autoKI">—</strong>
+                </div>
+                <div class="rec-pidf-item optional">
+                  <div class="rec-pidf-hdr"><span>kD</span><em class="tag-opt" id="tagAutoKD">AUTO</em></div>
+                  <strong id="autoKD">—</strong>
+                </div>
+              </div>
+              <div class="btn-row2 mt6">
+                <button type="button" class="btn btn-outline touch-btn" id="btnShooterAutoRollback" disabled title="Rollback to PIDF before Auto Tune">↺ Rollback PIDF</button>
+                <button type="button" class="btn btn-outline touch-btn" id="btnCopyShooterJavaAuto" title="Copy tuned Shooter PIDF constants as Java code">📋 Copy PIDF (Java)</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Advanced Hardware SysId / Safe Step (Collapsible) -->
+          <details class="tune-advanced mt8">
+            <summary>Advanced: SysId Ramp Fit &amp; Safe ±15% Step</summary>
+            <div class="tune-adv-body">
+              <label class="safety-gate-row mt6" title="OFF by default; recommendation can be reviewed before applying">
+                <input type="checkbox" id="chkAutoApplyLive" />
+                <span id="autoApplyLabel">Auto-apply individual SysId / Step tests</span>
+              </label>
+              <div class="btn-row2 mt6">
+                <button class="btn btn-outline sm motion-ctl" id="btnRunSysId" title="Bounded voltage ramp and dynamic step with OLS regression">SysId Fit</button>
+                <button class="btn btn-outline sm motion-ctl" id="btnRunSafeStep" title="Safe ±15% closed-loop velocity step around target speed">Safe ±15% Step</button>
+              </div>
+              <div class="sysid-meta mt6">
+                <span>Feedforward Fit</span>
+                <strong class="tnum" id="sysidR2">R² = --</strong>
+              </div>
+              <div class="rec-grid tnum">
+                <div><span>kS</span><strong id="recKS">--</strong></div>
+                <div><span>kV</span><strong id="recKV">--</strong></div>
+                <div><span>kA</span><strong id="recKA">--</strong></div>
+              </div>
+              <label class="field live-only mt6">Maximum tune voltage
+                <input type="number" id="inTuneVoltage" min="2" max="10" step="0.5" value="10"/>
+              </label>
+            </div>
+          </details>
+        </div>
+
+        <!-- Control Mode & Primary PIDF Gains Card (Advanced FF collapsed by default) -->
+        <div class="card">
+          <div class="card-hdr">
+            <span>Control Mode &amp; Gains</span>
+            <span class="badge ok" id="gainsSyncBadge">Synced</span>
+          </div>
+
+          <div class="field-grid2">
+            <label class="field">Controller Mode
+              <select id="selControlMode">
+                <option value="BANGBANG_PIDF" class="live-only">BANGBANG_PIDF (existing robot)</option>
+                <option value="CUSTOM_SOFTWARE_PIDF" selected>CUSTOM_SOFTWARE_PIDF (RUN_WITHOUT_ENCODER)</option>
+                <option value="SDK_HARDWARE_PIDF">SDK_HARDWARE_PIDF (RUN_USING_ENCODER)</option>
+              </select>
+            </label>
+            <label class="field" id="wrapVoltComp" title="Scale motor output by V_nominal (12.0V) / V_batt">
+              Voltage Comp (12.0V)
+              <span class="switch-box">
+                <input type="checkbox" id="chkVoltComp" checked />
+                <span id="lblVoltComp">Enabled (12.0V nom)</span>
+              </span>
+            </label>
+          </div>
+
+          <!-- Primary Feedback PIDF Gains (front and center with ±5% fine nudges) -->
+          <div class="gain-section-title">Primary PIDF Gains <span class="live-only muted-txt" id="gainUnits">Controller units</span></div>
+          <div class="gain-grid">
+            <div class="ctl-row pidf-ctl">
+              <span class="ctl-lbl">kP</span>
+              <input type="range" id="slKP" min="0" max="0.02" step="0.0001" value="0.0024" />
+              <div class="pidf-num-group">
+                <button type="button" class="nudge-btn" data-nudge-shooter="kP" data-nudge-dir="-1" title="-5%">−5%</button>
+                <input type="number" id="inKP" class="tnum pidf-input" step="0.000000000000001" value="0.0024" />
+                <button type="button" class="nudge-btn" data-nudge-shooter="kP" data-nudge-dir="1" title="+5%">+5%</button>
+              </div>
+            </div>
+            <div class="ctl-row pidf-ctl">
+              <span class="ctl-lbl">kI</span>
+              <input type="range" id="slKI" min="0" max="0.005" step="0.00005" value="0.0001" />
+              <div class="pidf-num-group">
+                <button type="button" class="nudge-btn" data-nudge-shooter="kI" data-nudge-dir="-1" title="-5%">−5%</button>
+                <input type="number" id="inKI" class="tnum pidf-input" step="0.000000000000001" value="0.0001" />
+                <button type="button" class="nudge-btn" data-nudge-shooter="kI" data-nudge-dir="1" title="+5%">+5%</button>
+              </div>
+            </div>
+            <div class="ctl-row pidf-ctl">
+              <span class="ctl-lbl">kD</span>
+              <input type="range" id="slKD" min="0" max="0.005" step="0.00002" value="0.00012" />
+              <div class="pidf-num-group">
+                <button type="button" class="nudge-btn" data-nudge-shooter="kD" data-nudge-dir="-1" title="-5%">−5%</button>
+                <input type="number" id="inKD" class="tnum pidf-input" step="0.000000000000001" value="0.00012" />
+                <button type="button" class="nudge-btn" data-nudge-shooter="kD" data-nudge-dir="1" title="+5%">+5%</button>
+              </div>
+            </div>
+            <div class="ctl-row pidf-ctl" data-sdk-only="1" title="Custom software kF equals kV; REV firmware and BangBang use their own kF units.">
+              <span class="ctl-lbl"><span id="labelKF">kF</span></span>
+              <input type="range" id="slKF" min="0" max="20" step="0.05" value="11.8" />
+              <div class="pidf-num-group">
+                <button type="button" class="nudge-btn" data-nudge-shooter="kF" data-nudge-dir="-1" title="-5%">−5%</button>
+                <input type="number" id="inKF" class="tnum pidf-input" step="0.000000000000001" value="11.8" />
+                <button type="button" class="nudge-btn" data-nudge-shooter="kF" data-nudge-dir="1" title="+5%">+5%</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Advanced Feedforward & Filter (Collapsed by default) -->
+          <details class="tune-advanced mt8">
+            <summary>Advanced: Feedforward &amp; Filter (kS, kV, kA, IZone, dAlpha)</summary>
+            <div class="gain-grid mt6">
+              <div class="ctl-row compact-ctl" data-custom-only="1" title="Static friction voltage (V) — Custom Software PIDF only">
+                <span class="ctl-lbl">kS (V)</span>
+                <input type="range" id="slKS" min="0" max="2.5" step="0.01" value="0.32" />
+                <input type="number" id="inKS" class="tnum pidf-input" step="0.000000000000001" value="0.32" />
+              </div>
+              <div class="ctl-row compact-ctl" data-custom-only="1" title="Velocity feedforward V / (ticks/s) — Custom Software PIDF only">
+                <span class="ctl-lbl">kV</span>
+                <input type="range" id="slKV" min="0" max="0.006" step="0.00002" value="0.00215" />
+                <input type="number" id="inKV" class="tnum pidf-input" step="0.000000000000001" value="0.00215" />
+              </div>
+              <div class="ctl-row compact-ctl" data-custom-only="1" title="Acceleration feedforward V / (ticks/s²) — Custom Software PIDF only">
+                <span class="ctl-lbl">kA</span>
+                <input type="range" id="slKA" min="0" max="0.002" step="0.00001" value="0.00038" />
+                <input type="number" id="inKA" class="tnum pidf-input" step="0.000000000000001" value="0.00038" />
+              </div>
+              <div class="ctl-row compact-ctl" data-custom-only="1" title="Integral zone error threshold (ticks/s) — Not supported in REV Hub firmware">
+                <span class="ctl-lbl">IZone</span>
+                <input type="range" id="slIZone" min="0" max="1000" step="10" value="250" />
+                <input type="number" id="inIZone" class="tnum pidf-input" step="10" value="250" />
+              </div>
+              <div class="ctl-row compact-ctl" data-custom-only="1" title="Derivative low-pass filter alpha (0.05 smooth – 1.0 raw)">
+                <span class="ctl-lbl">dAlpha</span>
+                <input type="range" id="slDAlpha" min="0.05" max="1" step="0.05" value="0.25" />
+                <input type="number" id="inDAlpha" class="tnum pidf-input" min="0.05" max="1" step="0.05" value="0.25" />
+              </div>
+            </div>
+          </details>
+
+          <div class="btn-row2 mt8">
+            <button class="btn btn-primary touch-btn motion-ctl" id="btnApplyGains">Apply Gains</button>
+            <button class="btn btn-outline touch-btn" id="btnRollbackGains" disabled title="Restore last known-good gain profile">↺ Rollback</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-TAB 3: HARDWARE & LOG -->
+      <details class="adv-area" id="advancedArea">
+      <summary>Advanced: hardware, limits &amp; log</summary>
+      <div class="subtab-pane" id="subtab-hardware">
+        <!-- Motor TPR & Gear Ratio Config -->
+        <div class="card">
+          <div class="card-hdr">
+            <span>Shooter Motor Geometry &amp; Units</span>
+            <span class="badge ok tnum" id="gearInfoBadge">28 TPR • 1:1</span>
+          </div>
+          <div class="field-grid2">
+            <label class="field">Motor Preset
+              <select id="selMotorPreset">
+                <option value="gobilda_6000">goBILDA 5203 6000 RPM (28 TPR)</option>
+                <option value="gobilda_1620">goBILDA 5203 1620 RPM (103.8 TPR)</option>
+                <option value="gobilda_1150">goBILDA 5203 1150 RPM (145.1 TPR)</option>
+                <option value="rev_hd_bare">REV HD Hex Bare (28 TPR)</option>
+                <option value="rev_hd_20">REV HD Hex 20:1 (560 TPR)</option>
+                <option value="custom">Custom TPR</option>
+              </select>
+            </label>
+            <label class="field">TPR (Ticks / Rev)
+              <input type="number" id="inMotorTpr" class="tnum" step="0.1" min="1" value="28" />
+            </label>
+          </div>
+          <div class="field-grid2 mt6">
+            <label class="field">Gear Ratio (Wheel / Motor)
+              <input type="number" id="inGearRatio" class="tnum" step="0.05" min="0.1" value="1.0" />
+            </label>
+            <label class="field">Roll Stability Max (°/s)
+              <input type="number" id="inRollRateThresh" class="tnum" step="1" min="2" max="90" value="18" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Soft Limits & Stall Guard -->
+        <div class="card">
+          <div class="card-hdr">
+            <span>Soft Limits (R105/G415) &amp; Stall Guard</span>
+            <span class="badge ok" id="stallGuardBadge">ARMED</span>
+          </div>
+          <div class="field-grid3">
+            <label class="field">Hood Min°<input type="number" id="inHoodMin" class="tnum" value="15" /></label>
+            <label class="field">Hood Max°<input type="number" id="inHoodMax" class="tnum" value="72" /></label>
+            <label class="field">Lift Max (in)<input type="number" id="inLiftMax" class="tnum" value="14" max="15" /></label>
+          </div>
+          <div class="field-grid2 mt6">
+            <label class="field">Turret Wrap Min°<input type="number" id="inTurretMin" class="tnum" value="-170" /></label>
+            <label class="field">Turret Wrap Max°<input type="number" id="inTurretMax" class="tnum" value="170" /></label>
+          </div>
+          <div class="field-grid2 mt6">
+            <label class="field">Stall Current (A)<input type="number" id="inStallAmps" class="tnum" step="0.5" min="2" value="8.5" /></label>
+            <label class="field">Stall Duration (ms)<input type="number" id="inStallMs" class="tnum" step="50" min="100" value="400" /></label>
+          </div>
+        </div>
+
+        <!-- Discovered Hardware & 8-Servo Rule -->
+        <div class="card">
+          <div class="card-hdr">
+            <span>Control Hub Hardware</span>
+            <div class="hdr-actions">
+              <span class="badge ok tnum" id="servoLegalBadge">Servos: 5 / 8</span>
+              <button class="btn btn-outline xs" id="btnScanHardware">↻ Scan Bot</button>
+            </div>
+          </div>
+          <div class="hw-list tnum" id="hwDeviceList"></div>
+          <button class="btn btn-outline sm full-w mt6" id="btnCopyJavaStub" title="Original desktop protocol example; the embedded live page uses native Panels">Copy legacy Java protocol stub</button>
+        </div>
+
+        <!-- Timestamped Tune Log -->
+        <div class="card">
+          <div class="card-hdr">
+            <span>Event &amp; Tune Log</span>
+            <button class="btn btn-outline xs" id="btnClearLog">Clear</button>
+          </div>
+          <div class="log-box tnum" id="tuneLogBox"></div>
+        </div>
+      </div>
+      </details>
+    </aside>
+  </div>
+
+  <!-- Dedicated 2-Column Turret Tune Workspace -->
+  <div class="tune-layout hidden" id="turretTuneWorkspace">
+    <!-- Left Column: Large Auto-Zooming Turret Position Graph + Channels + KPIs -->
+    <section class="tune-main">
+      <div class="graph-toolbar">
+        <div class="tb-group">
+          <button class="btn btn-outline sm" id="btnTurretGraphPause">Pause</button>
+          <button class="btn btn-outline sm" id="btnTurretGraphClear">Clear</button>
+          <button class="btn btn-outline sm motion-ctl" id="btnTurretZero" title="Command turret back to 0° center">Center (0°)</button>
+        </div>
+
+        <div class="tb-group">
+          <div class="seg" role="group" aria-label="Turret Time Window">
+            <button class="seg-btn" data-turret-win="5">5s</button>
+            <button class="seg-btn active" data-turret-win="10">10s</button>
+            <button class="seg-btn" data-turret-win="30">30s</button>
+          </div>
+          <label class="inline-check" title="Automatically zoom Y-axis around active/target angle to reveal fine settling and errors">
+            <input type="checkbox" id="chkTurretAutoZoom" checked />
+            <span>Auto-Zoom</span>
+          </label>
+          <details class="tb-dropdown" id="turretMoreMenu">
+            <summary class="btn btn-outline sm">More / Export ▾</summary>
+            <div class="tb-dropdown-panel">
+              <label class="tb-menu-check"><input type="checkbox" id="chkTurretDarkGraph" /> Dark Graph Canvas</label>
+              <div class="tb-menu-sep"></div>
+              <button type="button" class="tb-menu-item" id="btnTurretQuickPng">🖼 Export Turret PNG</button>
+              <button type="button" class="tb-menu-item" id="btnTurretQuickCsv">📄 Export Turret CSV</button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <!-- Large Auto-Zooming Turret Canvas -->
+      <div class="canvas-shell" id="turretCanvasWrap">
+        <canvas id="turretCanvas"></canvas>
+        <div class="canvas-hud tnum" id="turretHud">Idle • 0 pts • 10s</div>
+        <div class="canvas-tooltip hidden tnum" id="turretTooltip"></div>
+      </div>
+
+      <!-- Turret Channel Toggles + Compact Live Compass & Soft-Limit Readout -->
+      <div class="turret-below-graph">
+        <div class="turret-compass-wrap compact-compass">
+          <svg id="turretCompassSvg" viewBox="0 0 180 112" width="128" height="80" aria-label="Turret angle and soft limits compass">
+            <circle cx="90" cy="62" r="44" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="6" />
+            <path id="turretCompassArc" fill="none" stroke="rgba(56,189,248,0.35)" stroke-width="6" stroke-linecap="round" />
+            <line x1="90" y1="12" x2="90" y2="21" stroke="#94a3b8" stroke-width="1.5" />
+            <text x="90" y="9" text-anchor="middle" fill="#94a3b8" font-size="8" font-family="ui-monospace,Consolas,monospace">0°</text>
+            <text x="26" y="65" text-anchor="end" fill="#94a3b8" font-size="8" font-family="ui-monospace,Consolas,monospace">+90°</text>
+            <text x="154" y="65" text-anchor="start" fill="#94a3b8" font-size="8" font-family="ui-monospace,Consolas,monospace">−90°</text>
+            <line id="turretNeedleTarget" x1="90" y1="62" x2="90" y2="22" stroke="#38bdf8" stroke-width="2" stroke-dasharray="3 2" stroke-linecap="round" />
+            <line id="turretNeedleActual" x1="90" y1="62" x2="90" y2="24" stroke="#22c55e" stroke-width="2.8" stroke-linecap="round" />
+            <circle cx="90" cy="62" r="4" fill="#e2e8f0" />
+          </svg>
+          <div class="turret-compass-legend tnum">
+            <div><span class="dot-actual"></span>Actual: <strong id="compassActual">0.0°</strong></div>
+            <div><span class="dot-target"></span>Target: <strong id="compassTarget">0.0°</strong></div>
+            <div class="muted-txt" id="compassLimits">Limits: −170°..+170°</div>
+          </div>
+        </div>
+        <div class="channel-strip" id="turretChannelStrip" style="flex:1;">
+          <label class="ch-pill"><input type="checkbox" id="chkTurChTarget" checked /><span class="ch-dot" style="background:#38bdf8"></span>Target (°) <span class="ch-val tnum" id="turChValTarget">--</span></label>
+          <label class="ch-pill"><input type="checkbox" id="chkTurChActual" checked /><span class="ch-dot" style="background:#22c55e"></span>Actual (°) <span class="ch-val tnum" id="turChValActual">--</span></label>
+          <label class="ch-pill"><input type="checkbox" id="chkTurChError" /><span class="ch-dot" style="background:#ef4444"></span>Error (°) <span class="ch-val tnum" id="turChValError">--</span></label>
+          <label class="ch-pill"><input type="checkbox" id="chkTurChPower" checked /><span class="ch-dot" style="background:#f59e0b"></span>Power <span class="ch-val tnum" id="turChValPower">--</span></label>
+        </div>
+      </div>
+
+      <!-- Turret Position KPI Strip -->
+      <div class="kpi-grid">
+        <div class="kpi-row-label">Position</div>
+        <div class="kpi-card">
+          <span class="kpi-k">Actual Angle</span>
+          <strong class="kpi-v tnum" id="tkpiActual">-- °</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k">Target Angle</span>
+          <strong class="kpi-v tnum" id="tkpiTarget">-- °</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k">Position Error</span>
+          <strong class="kpi-v tnum" id="tkpiError">-- °</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k">Motor Output</span>
+          <strong class="kpi-v tnum" id="tkpiPower">--</strong>
+        </div>
+
+        <div class="kpi-row-label">Step Response</div>
+        <div class="kpi-card">
+          <span class="kpi-k">Rise Time (10–90%)</span>
+          <strong class="kpi-v tnum" id="tkpiRise">-- ms</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k">Overshoot</span>
+          <strong class="kpi-v tnum" id="tkpiOver">-- °</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k">Settling Time</span>
+          <strong class="kpi-v tnum" id="tkpiSettle">-- ms</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-k">Oscillation RMS</span>
+          <strong class="kpi-v tnum" id="tkpiOsc">-- °</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- Draggable Resizable Divider -->
+    <div class="tune-resizer" data-resizer="turret" title="Drag to resize graph and sidebar" role="separator" aria-orientation="vertical"></div>
+
+    <!-- Right Sidebar: Turret Tune (Top) + Gains & Compass -->
+    <aside class="tune-sidebar">
+      <div class="subtab-pane active" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;">
+        <!-- Turret Tune Mode Card (Manual Tune & Autonomous Auto Tune) — FIRST for zero-scroll access -->
+        <div class="card" id="turretTuneCard">
+          <div class="card-hdr">
+            <span>Turret Tune</span>
+            <span class="badge neutral" id="turretTuneStatusBadge">Idle</span>
+          </div>
+
+          <!-- Active (Currently Running) Turret PIDF & FF Readout -->
+          <div class="active-pidf-box tnum">
+            <div class="active-pidf-hdr">
+              <span>Active Turret PIDF (In Use)</span>
+              <span class="badge ok">CRSERVO</span>
+            </div>
+            <div class="active-pidf-grid turret-active-grid">
+              <div><span>kP</span><strong id="activeTurretKP">0.0020000000</strong></div>
+              <div><span>CCW_F</span><strong id="activeTurretCcwF">0.1750000000</strong></div>
+              <div><span>CW_F</span><strong id="activeTurretCwF">0.2300000000</strong></div>
+              <div><span>kI</span><strong id="activeTurretKI">0.0000000000</strong></div>
+              <div><span>kD</span><strong id="activeTurretKD">0.0000000000</strong></div>
+              <div><span>Tol</span><strong id="activeTurretTol">1.5°</strong></div>
+            </div>
+          </div>
+
+          <!-- Mode Selector: Manual Tune vs Auto Tune -->
+          <div class="tune-mode-selector mt6" role="tablist" aria-label="Turret Tuning Mode">
+            <button type="button" class="tune-mode-btn active" id="btnTurretModeManual" data-turret-mode="manual" role="tab" aria-selected="true">Manual Tune</button>
+            <button type="button" class="tune-mode-btn" id="btnTurretModeAuto" data-turret-mode="auto" role="tab" aria-selected="false">Auto Tune</button>
+          </div>
+
+          <!-- Target Angle Input + 1-Click Quick Angle Presets & ±Flip -->
+          <div class="tune-target-row mt6">
+            <label class="field" style="flex:1;">
+              Target Angle (°)
+              <input type="number" id="inTurretTuneTarget" class="tnum" min="-170" max="170" step="5" value="45" />
+            </label>
+            <div class="tune-err-box tnum">
+              <span>Live Error</span>
+              <strong id="turretLiveErr">—</strong>
+            </div>
+          </div>
+          <div class="preset-row mt6" id="turretAnglePresets" aria-label="Quick turret angle presets">
+            <button type="button" class="preset-chip" data-turret-preset="-90">−90°</button>
+            <button type="button" class="preset-chip" data-turret-preset="-45">−45°</button>
+            <button type="button" class="preset-chip" data-turret-preset="0">Center 0°</button>
+            <button type="button" class="preset-chip" data-turret-preset="45">+45°</button>
+            <button type="button" class="preset-chip" data-turret-preset="90">+90°</button>
+            <button type="button" class="preset-chip preset-flip" id="btnTurretFlipTarget" title="Negate target angle to test opposite CW/CCW step">±Flip</button>
+          </div>
+
+          <!-- MODE 1: TURRET MANUAL TUNE -->
+          <div class="tune-mode-pane active" id="panelTurretManual">
+            <div class="btn-row2 mt6">
+              <button class="btn btn-primary touch-btn motion-ctl" id="btnTurretManualRun">▶ Move &amp; Analyze</button>
+              <button class="btn btn-danger touch-btn" id="btnTurretManualStop" disabled>■ Stop Turret</button>
+            </div>
+
+            <div class="sysid-results mt8">
+              <div class="sysid-meta">
+                <span id="turretManualProgress">Ready to move turret</span>
+                <strong class="tnum" id="turretManualScore">—</strong>
+              </div>
+              <div class="tune-diag-grid tnum">
+                <div><span>Rise</span><strong id="tmtRise">-- ms</strong></div>
+                <div><span>Overshoot</span><strong id="tmtOver">-- °</strong></div>
+                <div><span>SS Error</span><strong id="tmtSse">-- °</strong></div>
+                <div><span>Osc RMS</span><strong id="tmtOsc">-- °</strong></div>
+              </div>
+              <div class="tune-diag-note" id="turretManualDiagnosis">Select a Target Angle and press Move &amp; Analyze to generate recommended turret gains.</div>
+
+              <div class="rec-pidf-grid tnum mt6">
+                <div class="rec-pidf-item required">
+                  <div class="rec-pidf-hdr"><span>kP</span><em class="tag-req">REQ</em></div>
+                  <strong id="recTurretKP">—</strong>
+                  <div class="rec-diff" id="diffTurretKP"></div>
+                </div>
+                <div class="rec-pidf-item required">
+                  <div class="rec-pidf-hdr"><span>CCW_F</span><em class="tag-req">REQ</em></div>
+                  <strong id="recTurretCcwF">—</strong>
+                  <div class="rec-diff" id="diffTurretCcwF"></div>
+                </div>
+                <div class="rec-pidf-item required">
+                  <div class="rec-pidf-hdr"><span>CW_F</span><em class="tag-req">REQ</em></div>
+                  <strong id="recTurretCwF">—</strong>
+                  <div class="rec-diff" id="diffTurretCwF"></div>
+                </div>
+                <div class="rec-pidf-item optional">
+                  <div class="rec-pidf-hdr"><span>kF</span><em class="tag-opt">REF</em></div>
+                  <strong id="recTurretKF">—</strong>
+                </div>
+                <div class="rec-pidf-item optional">
+                  <label class="rec-pidf-hdr"><span><input type="checkbox" id="chkApplyTurretKI" /> kI</span><em class="tag-opt">OPT</em></label>
+                  <strong id="recTurretKI">—</strong>
+                  <div class="rec-diff" id="diffTurretKI"></div>
+                </div>
+                <div class="rec-pidf-item optional">
+                  <label class="rec-pidf-hdr"><span><input type="checkbox" id="chkApplyTurretKD" /> kD</span><em class="tag-opt">OPT</em></label>
+                  <strong id="recTurretKD">—</strong>
+                  <div class="rec-diff" id="diffTurretKD"></div>
+                </div>
+              </div>
+
+              <div class="btn-row3 mt6">
+                <button class="btn btn-primary touch-btn" id="btnApplyTurretRec" disabled>Apply Suggested</button>
+                <button type="button" class="btn btn-outline touch-btn" id="btnTurretTuneRollback" disabled title="Rollback to previous Turret PIDF if response is worse">↺ Rollback</button>
+                <button type="button" class="btn btn-outline touch-btn" id="btnCopyTurretJava" title="Copy current Turret PIDF &amp; FF constants as Java code">📋 Java</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- MODE 2: TURRET AUTO TUNE -->
+          <div class="tune-mode-pane" id="panelTurretAuto">
+            <div class="autotune-opt-row mt6" aria-label="Optional gains for Turret Auto Tune">
+              <span class="muted-txt">Auto-adjust:</span>
+              <label class="inline-check"><input type="checkbox" id="chkTurretAutoTuneKI" checked /><span>Tune kI</span></label>
+              <label class="inline-check"><input type="checkbox" id="chkTurretAutoTuneKD" checked /><span>Tune kD</span></label>
+            </div>
+            <div class="autotune-opt-row mt6">
+              <label for="inTurretAutoTuneDuration" class="muted-txt">Auto Tune Duration (5–1000 s)</label>
+              <div style="display:inline-flex;align-items:center;gap:4px;">
+                <input type="number" id="inTurretAutoTuneDuration" class="tnum" min="5" max="1000" step="1" value="30" style="width:72px;text-align:right;" />
+                <span class="muted-txt">sec</span>
+              </div>
+            </div>
+            <div class="btn-row2 mt6">
+              <button class="btn btn-primary touch-btn motion-ctl" id="btnTurretAutoRun">⚡ Start Auto Tune</button>
+              <button class="btn btn-danger touch-btn" id="btnTurretAutoAbort" disabled>■ Abort</button>
+            </div>
+
+            <div class="sysid-results mt8">
+              <div class="sysid-meta">
+                <span id="turretAutoProgress">Idle</span>
+                <strong class="tnum" id="turretAutoIter">Iter 0 / 16</strong>
+              </div>
+              <div class="tune-diag-grid tnum">
+                <div><span>SS Error</span><strong id="tatSse">-- °</strong></div>
+                <div><span>Overshoot</span><strong id="tatOver">-- °</strong></div>
+                <div><span>Osc RMS</span><strong id="tatOsc">-- °</strong></div>
+                <div><span>Rise</span><strong id="tatRise">-- ms</strong></div>
+              </div>
+              <div class="tune-diag-note" id="turretAutoDetail">Select Target Angle and press Start Auto Tune. Gains apply automatically until smooth, accurate tracking converges.</div>
+
+              <div class="rec-pidf-grid tnum mt6">
+                <div class="rec-pidf-item required">
+                  <div class="rec-pidf-hdr"><span>kP</span><em class="tag-req">AUTO</em></div>
+                  <strong id="autoTurretKP">—</strong>
+                </div>
+                <div class="rec-pidf-item required">
+                  <div class="rec-pidf-hdr"><span>CCW_F</span><em class="tag-req">AUTO</em></div>
+                  <strong id="autoTurretCcwF">—</strong>
+                </div>
+                <div class="rec-pidf-item required">
+                  <div class="rec-pidf-hdr"><span>CW_F</span><em class="tag-req">AUTO</em></div>
+                  <strong id="autoTurretCwF">—</strong>
+                </div>
+                <div class="rec-pidf-item optional">
+                  <div class="rec-pidf-hdr"><span>kI</span><em class="tag-opt" id="tagTurretAutoKI">AUTO</em></div>
+                  <strong id="autoTurretKI">—</strong>
+                </div>
+                <div class="rec-pidf-item optional">
+                  <div class="rec-pidf-hdr"><span>kD</span><em class="tag-opt" id="tagTurretAutoKD">AUTO</em></div>
+                  <strong id="autoTurretKD">—</strong>
+                </div>
+                <div class="rec-pidf-item optional">
+                  <div class="rec-pidf-hdr"><span>kF</span><em class="tag-opt">REF</em></div>
+                  <strong id="autoTurretKF">—</strong>
+                </div>
+              </div>
+              <div class="btn-row2 mt6">
+                <button type="button" class="btn btn-outline touch-btn" id="btnTurretAutoRollback" disabled title="Rollback to Turret PIDF before Auto Tune">↺ Rollback PIDF</button>
+                <button type="button" class="btn btn-outline touch-btn" id="btnCopyTurretJavaAuto" title="Copy tuned Turret PIDF &amp; FF constants as Java code">📋 Copy PIDF (Java)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Turret Gains & Soft Limits Card (with ±5% fine nudges) -->
+        <div class="card">
+          <div class="card-hdr">
+            <span>Turret PIDF &amp; Friction FF</span>
+            <span class="badge ok" id="turretGainsSyncBadge">Synced</span>
+          </div>
+          <div class="gain-grid">
+            <div class="ctl-row pidf-ctl" title="Turret positional proportional gain (TurretConfig.pidfValue.p)">
+              <span class="ctl-lbl">kP</span>
+              <input type="range" id="slTurretKP" min="0" max="0.05" step="0.0005" value="0.002" />
+              <div class="pidf-num-group">
+                <button type="button" class="nudge-btn" data-nudge-turret="kP" data-nudge-dir="-1" title="-5%">−5%</button>
+                <input type="number" id="inTurretKP" class="tnum pidf-input" step="0.000000000000001" value="0.0020000000" />
+                <button type="button" class="nudge-btn" data-nudge-turret="kP" data-nudge-dir="1" title="+5%">+5%</button>
+              </div>
+            </div>
+            <div class="ctl-row pidf-ctl" title="Static friction FF when rotating Counter-Clockwise (+ error)">
+              <span class="ctl-lbl">CCW_F</span>
+              <input type="range" id="slTurretCcwF" min="0" max="0.5" step="0.005" value="0.175" />
+              <div class="pidf-num-group">
+                <button type="button" class="nudge-btn" data-nudge-turret="ccwF" data-nudge-dir="-1" title="-5%">−5%</button>
+                <input type="number" id="inTurretCcwF" class="tnum pidf-input" step="0.000000000000001" value="0.1750000000" />
+                <button type="button" class="nudge-btn" data-nudge-turret="ccwF" data-nudge-dir="1" title="+5%">+5%</button>
+              </div>
+            </div>
+            <div class="ctl-row pidf-ctl" title="Static friction FF when rotating Clockwise (− error)">
+              <span class="ctl-lbl">CW_F</span>
+              <input type="range" id="slTurretCwF" min="0" max="0.5" step="0.005" value="0.23" />
+              <div class="pidf-num-group">
+                <button type="button" class="nudge-btn" data-nudge-turret="cwF" data-nudge-dir="-1" title="-5%">−5%</button>
+                <input type="number" id="inTurretCwF" class="tnum pidf-input" step="0.000000000000001" value="0.2300000000" />
+                <button type="button" class="nudge-btn" data-nudge-turret="cwF" data-nudge-dir="1" title="+5%">+5%</button>
+              </div>
+            </div>
+            <div class="ctl-row compact-ctl" title="Turret integral gain (TurretConfig.pidfValue.i)">
+              <span class="ctl-lbl">kI</span>
+              <input type="range" id="slTurretKI" min="0" max="0.02" step="0.0001" value="0" />
+              <input type="number" id="inTurretKI" class="tnum pidf-input" step="0.000000000000001" value="0.0000000000" />
+            </div>
+            <div class="ctl-row compact-ctl" title="Turret derivative gain (TurretConfig.pidfValue.d)">
+              <span class="ctl-lbl">kD</span>
+              <input type="range" id="slTurretKD" min="0" max="0.02" step="0.0001" value="0" />
+              <input type="number" id="inTurretKD" class="tnum pidf-input" step="0.000000000000001" value="0.0000000000" />
+            </div>
+            <div class="ctl-row compact-ctl" title="Turret PIDF kF (kept 0 in BaseCRTurret)">
+              <span class="ctl-lbl">kF</span>
+              <input type="range" id="slTurretKF" min="0" max="0.05" step="0.0005" value="0" />
+              <input type="number" id="inTurretKF" class="tnum pidf-input" step="0.000000000000001" value="0.0000000000" />
+            </div>
+            <div class="ctl-row compact-ctl" title="Position deadband tolerance (TurretConfig.TURRET_TOLERANCE)">
+              <span class="ctl-lbl">Tol (°)</span>
+              <input type="range" id="slTurretTol" min="0.2" max="5" step="0.1" value="1.5" />
+              <input type="number" id="inTurretTol" class="tnum pidf-input" step="0.1" value="1.5" />
+            </div>
+          </div>
+          <div class="soft-limit-bar mt6">
+            <div class="soft-limit-fill" id="barTurretTuneFill"></div>
+            <span class="soft-limit-txt tnum" id="txtTurretTuneLimits">Soft Limits: −170° to +170°</span>
+          </div>
+          <div class="btn-row2 mt8">
+            <button class="btn btn-primary touch-btn motion-ctl" id="btnApplyTurretGains">Apply Gains</button>
+            <button class="btn btn-outline touch-btn" id="btnRollbackTurretGains" disabled>↺ Rollback</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<!-- ==================== PAGE 2: SHOOTER LUT & LEAD ==================== -->
+<main class="spa-page" id="page-lut">
+  <div class="live-only lut-live-note" id="liveLutNote">Robot calibration uses a separate table. Enter measured distance, speed, hood angle and flight time. Values are editable independently of the simulator.</div>
+  <div class="lut-layout">
+    <!-- Left: Editable Distance LUT Table + Java Exporter -->
+    <section class="lut-left">
+      <div class="card full-h-card">
+        <div class="card-hdr">
+          <span>POLLEN Distance Lookup Table (gamePiece: "POLLEN")</span>
+          <div class="hdr-actions">
+            <button class="btn btn-primary sm" id="btnCapturePose" title="Capture active setpoints at the selected distance">Capture Setpoints</button>
+            <button class="btn btn-outline sm" id="btnAddLutRow">+ Add Row</button>
+            <button class="btn btn-outline sm" id="btnResetLut">Reset Defaults</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table tnum" id="lutTable">
+            <thead>
+              <tr>
+                <th>Dist (m)</th>
+                <th>Vel (<span id="lutVelUnitHdr">ticks/s</span>)</th>
+                <th>Hood (°)</th>
+                <th>Turret Off (°)</th>
+                <th>Est. ToF (s)</th>
+                <th>Notes</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="lutTableBody"></tbody>
+          </table>
+        </div>
+
+        <!-- 1-Click Java Exporter -->
+        <div class="lut-export-bar mt8">
+          <div class="export-meta">
+            <strong>FTC Java Exporter</strong>
+            <span>Generates <code>PollenShooterLUT.java</code> (Monotone Hermite + Moving-Shot Lead)</span>
+          </div>
+          <div class="hdr-actions">
+            <button class="btn btn-outline sm" id="btnCopyLutJava">📋 Copy Java</button>
+            <button class="btn btn-primary sm" id="btnDownloadLutJava">⬇ Download .java</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Curve Visualizer + Shoot-on-the-Move Lead Calculator -->
+    <section class="lut-right">
+      <!-- Spline Curve Visualizer -->
+      <div class="card">
+        <div class="card-hdr">
+          <span>Velocity &amp; Hood Curve Visualizer</span>
+          <div class="seg" role="group" aria-label="Interpolation Mode">
+            <button class="seg-btn" data-interp="linear" id="btnInterpLinear">Linear</button>
+            <button class="seg-btn active" data-interp="monotone" id="btnInterpMono">Monotone Hermite</button>
+          </div>
+        </div>
+
+        <div class="lut-canvas-wrap" id="lutCanvasWrap">
+          <canvas id="lutCanvas"></canvas>
+        </div>
+
+        <div class="scrubber-row mt6">
+          <span class="ctl-lbl">Test Dist (m)</span>
+          <input type="range" id="slLutTestDist" min="1.0" max="5.5" step="0.05" value="2.4" />
+          <strong class="tnum" id="lblLutTestDist">2.40 m</strong>
+        </div>
+        <div class="readout-strip tnum mt6">
+          <div><span>Interp Vel</span><strong id="lutOutVel">--</strong></div>
+          <div><span>Interp Hood</span><strong id="lutOutHood">--°</strong></div>
+          <div><span>Turret Off</span><strong id="lutOutTurret">--°</strong></div>
+          <div><span>Est. ToF</span><strong id="lutOutTof">-- s</strong></div>
+        </div>
+      </div>
+
+      <!-- Shoot-on-the-Move Lead Calculator -->
+      <div class="card">
+        <div class="card-hdr">
+          <span>Shoot-on-the-Move Lead Calculator</span>
+          <button class="btn btn-outline xs" id="btnZeroChassisVel">Zero Velocity</button>
+        </div>
+        <div class="ctl-row">
+          <span class="ctl-lbl">vx (m/s, toward)</span>
+          <input type="range" id="slLeadVx" min="-2.5" max="2.5" step="0.05" value="0.0" />
+          <input type="number" id="inLeadVx" class="tnum" step="0.05" value="0.0" />
+        </div>
+        <div class="ctl-row">
+          <span class="ctl-lbl">vy (m/s, strafe)</span>
+          <input type="range" id="slLeadVy" min="-2.5" max="2.5" step="0.05" value="0.8" />
+          <input type="number" id="inLeadVy" class="tnum" step="0.05" value="0.8" />
+        </div>
+        <div class="ctl-row">
+          <span class="ctl-lbl">ω (deg/s, yaw)</span>
+          <input type="range" id="slLeadOmega" min="-180" max="180" step="2" value="0" />
+          <input type="number" id="inLeadOmega" class="tnum" step="2" value="0" />
+        </div>
+
+        <div class="lead-outputs tnum mt8">
+          <div class="lead-kpi">
+            <span>Effective Dist</span>
+            <strong id="leadEffDist">-- m</strong>
+          </div>
+          <div class="lead-kpi">
+            <span>Turret Lead Angle</span>
+            <strong id="leadTurretAngle">--°</strong>
+          </div>
+          <div class="lead-kpi">
+            <span>Adjusted Flywheel Vel</span>
+            <strong id="leadAdjVel">--</strong>
+          </div>
+          <div class="lead-kpi">
+            <span>Adjusted Hood</span>
+            <strong id="leadAdjHood">--°</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="live-only lut-live-actions"><button class="btn btn-primary" id="btnUseLut">Apply calculated setpoints</button><span class="muted-txt">Uses selected distance and lead. Robot limits still apply.</span></div>
+</main>
+
+<!-- ==================== PAGE 3: SESSIONS & PORTFOLIO ==================== -->
+<main class="spa-page" id="page-sessions">
+  <div class="sessions-layout">
+    <!-- Left: Saved Sessions Manager & Side-by-Side Compare -->
+    <section class="sessions-left">
+      <div class="card">
+        <div class="card-hdr">
+          <span>Save Current Tuning Snapshot</span>
+        </div>
+        <p class="muted-txt">Snapshot saving now lives on the Tune page (top toolbar). Saved snapshots are listed below.</p>
+      </div>
+
+      <div class="card flex-grow-card">
+        <div class="card-hdr">
+          <span>Saved Sessions (localStorage)</span>
+          <span class="muted-txt">Select A &amp; B to compare</span>
+        </div>
+        <div class="session-list" id="sessionList"></div>
+      </div>
+    </section>
+
+    <!-- Right: Side-by-Side Diff + BIOBUZZ 2026+ Portfolio Exporter -->
+    <section class="sessions-right">
+      <!-- Portfolio HiDPI Exporter -->
+      <div class="card">
+        <div class="card-hdr">
+          <span>Engineering Portfolio Exporter (BIOBUZZ 2026+ Compliant)</span>
+          <span class="badge ok tnum" id="portfolioDateBadge">2026-11-28</span>
+        </div>
+
+        <div class="field-grid3">
+          <label class="field">Chart Title
+            <input type="text" id="inExportTitle" value="ARISE 39081 — POLLEN Flywheel Step &amp; Burst Response" />
+          </label>
+          <label class="field">Export Style
+            <select id="selExportStyle">
+              <option value="light" selected>Print-Friendly Light (Portfolio)</option>
+              <option value="dark">High-Contrast Dark (Slides)</option>
+            </select>
+          </label>
+          <label class="field">Resolution Scale
+            <select id="selExportScale">
+              <option value="2" selected>2× HiDPI (2400×1350)</option>
+              <option value="3">3× Print (3600×2025)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="btn-row3 mt8">
+          <button class="btn btn-primary sm" id="btnExportPortfolioPng">⬇ Export Portfolio PNG</button>
+          <button class="btn btn-outline sm" id="btnExportComparePng">⬇ Export A vs B PNG</button>
+          <button class="btn btn-outline sm" id="btnExportSessionCsv">⬇ Export Live CSV</button>
+        </div>
+      </div>
+
+      <!-- Side-by-Side Comparison Panel -->
+      <div class="card flex-grow-card">
+        <div class="card-hdr">
+          <span>Side-by-Side Snapshot Comparison (A vs B)</span>
+          <div class="hdr-actions">
+            <select id="selCompareA" aria-label="Session A"></select>
+            <span class="muted-txt">vs</span>
+            <select id="selCompareB" aria-label="Session B"></select>
+          </div>
+        </div>
+
+        <div class="compare-canvas-wrap" id="compareCanvasWrap">
+          <canvas id="compareCanvas"></canvas>
+        </div>
+
+        <div class="table-wrap mt8">
+          <table class="data-table tnum" id="compareTable">
+            <thead>
+              <tr>
+                <th>Metric / Gain</th>
+                <th id="cmpHdrA">Session A</th>
+                <th id="cmpHdrB">Session B</th>
+                <th>Delta (B − A)</th>
+              </tr>
+            </thead>
+            <tbody id="compareTableBody">
+              <tr><td colspan="4" class="muted-txt center">Save two snapshots to compare gains, KPIs, and overlaid curves.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- Toast Notification -->
+<div class="toast hidden" id="toastEl" role="status" aria-live="polite"></div>
+
+<main class="spa-page" id="page-mechanisms">
+  <div class="mechanism-workspace">
+    <div class="mechanism-heading">
+      <div><h1>Mechanism tester</h1><p class="muted-txt">Independent control and shared Panels configuration.</p></div>
+      <span class="badge neutral" id="mechanismConnection">Connecting</span>
+    </div>
+    <output id="mechanismMaster" class="mechanism-master">Waiting for Combined Mechanism Testing.</output>
+    <fieldset id="mechanismFields" disabled>
+      <div id="controls" class="mechanism-controls"></div>
+      <div id="mechanismCards" class="mechanism-grid"></div>
+      <h2 class="registry-heading">Panels configuration</h2>
+      <div id="registry" class="mechanism-registry"></div>
+    </fieldset>
+  </div>
+</main>
+<script type="module" src="js/app.js?v=22"></script>
+</body>
+</html>
+
