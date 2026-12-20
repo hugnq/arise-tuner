@@ -4,7 +4,7 @@
 // LUT Spline Visualizer • Session A/B Compare Chart • 2×/3× Portfolio PNG Export
 // ============================================================================
 
-import { TELEMETRY_CHANNELS, tpsToRpm } from './telemetry.js?v=25';
+import { TELEMETRY_CHANNELS, tpsToRpm } from './telemetry.js?v=26';
 
 /**
  * Compute human-friendly "nice" tick values within [minVal, maxVal].

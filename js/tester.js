@@ -1,4 +1,4 @@
-import {TESTER_GROUP, validConfigValue} from './panels-bridge.js?v=25';
+import {TESTER_GROUP, validConfigValue} from './panels-bridge.js?v=26';
 
 const mechanismNames = ['Shooter', 'Intake', 'Turret'];
 

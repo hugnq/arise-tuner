@@ -4,15 +4,16 @@
 // 10–12 Hz DOM Throttler • Dirty-Flag RAF Loop • Sessions • Theme • Shortcuts
 // ============================================================================
 
-import {generateJavaWebSocketStub} from './protocol.js?v=25';
-import {PanelsBridge, TESTER_GROUP, SHOOTER_GROUP, INTAKE_GROUP, TURRET_GROUP, ARISE_SHOOTER_GROUP, MATCH_GROUP} from './panels-bridge.js?v=25';
-import {mountMechanismTester} from './tester.js?v=25';
-import { TelemetryStore, TELEMETRY_CHANNELS, tpsToRpm, rpmToTps } from './telemetry.js?v=25';
-import { DualFlywheelSimulator } from './simulator.js?v=25';
-import { TelemetryChart, TurretChart, LutChart, CompareChart, exportPortfolioPng } from './charts.js?v=25';
-import { ShooterLUTManager } from './lut.js?v=25';
-import { analyzeVelocityResponse, recommendPidfGains, AutonomousShooterTuner, formatGain10, round10, scoreVelocityResponse, clampBallCount, fireCommandForBallCount, formatShooterJavaPidf, clampAutoTuneDurationSec } from './shooter-tuner.js?v=25';
-import { analyzeTurretResponse, recommendTurretGains, AutonomousTurretTuner, scoreTurretResponse, formatTurretJavaPidf, clampTurretAutoDurationSec } from './turret-tuner.js?v=25';
+import {generateJavaWebSocketStub} from './protocol.js?v=26';
+import {PanelsBridge, TESTER_GROUP, SHOOTER_GROUP, INTAKE_GROUP, TURRET_GROUP, ARISE_SHOOTER_GROUP, MATCH_GROUP} from './panels-bridge.js?v=26';
+import {mountMechanismTester} from './tester.js?v=26';
+import { TelemetryStore, TELEMETRY_CHANNELS, tpsToRpm, rpmToTps } from './telemetry.js?v=26';
+import { DualFlywheelSimulator } from './simulator.js?v=26';
+import { TelemetryChart, TurretChart, LutChart, CompareChart, exportPortfolioPng } from './charts.js?v=26';
+import { ShooterLUTManager, ROBOT_LUT_STORAGE_KEY } from './lut.js?v=26';
+import {SESSIONS_KEY, LUTS, MAX_BACKUP_BYTES, createBackup, parseBackup, planImport, applyImport} from './backup.js?v=26';
+import { analyzeVelocityResponse, recommendPidfGains, AutonomousShooterTuner, formatGain10, round10, scoreVelocityResponse, clampBallCount, fireCommandForBallCount, formatShooterJavaPidf, clampAutoTuneDurationSec } from './shooter-tuner.js?v=26';
+import { analyzeTurretResponse, recommendTurretGains, AutonomousTurretTuner, scoreTurretResponse, formatTurretJavaPidf, clampTurretAutoDurationSec } from './turret-tuner.js?v=26';
 
 const HUB_ADDRESS_KEY = 'arise39081_desktop_hub_v1';
 const DEFAULT_HUB_ADDRESS = '192.168.43.1:8001';
@@ -48,7 +49,6 @@ const GRAPH_AUTO_ZOOM_KEY = 'arise39081_graph_auto_zoom_v1';
 const TUNE_BALLS_KEY = 'arise39081_tune_balls_v1';
 const COMPACT_HEADER_KEY = 'arise39081_compact_header_v1';
 const SIDEBAR_WIDTH_KEY = 'arise39081_sidebar_width_v1';
-const SESSIONS_KEY = 'arise39081_biobuzz_sessions_v1';
 const DOM_THROTTLE_MS = 85; // ~11.8 Hz numeric DOM updates
 
 const MOTOR_PRESETS = {
@@ -128,7 +128,7 @@ const appState = {
 let store = new TelemetryStore();
 const simulationLut = new ShooterLUTManager();
 const robotLut = new ShooterLUTManager({
-  storageKey: 'arise39081_robot_lut_v1',
+  storageKey: ROBOT_LUT_STORAGE_KEY,
   defaults: [
     {distanceM: 1.5, targetVel: 0, hoodDeg: 0, turretOffsetDeg: 0, tofSec: 0.5, notes: 'Enter measured values'},
     {distanceM: 3.0, targetVel: 0, hoodDeg: 0, turretOffsetDeg: 0, tofSec: 0.5, notes: 'Enter measured values'}
@@ -240,7 +240,12 @@ function downloadTextFile(filename, content, mime = 'text/plain') {
   a.href = URL.createObjectURL(blob);
   a.download = filename;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  // Phones may ask for confirmation before reading the file.
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 }
 
 // Robot setpoints and simulation presets have different limits, feedback units and gains.
@@ -2727,7 +2732,7 @@ function renderLutTable() {
       <td><input type="number" step="0.5" value="${row.hoodDeg.toFixed(1)}" data-field="hoodDeg" data-idx="${idx}" /></td>
       <td><input type="number" step="0.1" value="${row.turretOffsetDeg.toFixed(1)}" data-field="turretOffsetDeg" data-idx="${idx}" /></td>
       <td><input type="number" step="0.02" value="${row.tofSec.toFixed(2)}" data-field="tofSec" data-idx="${idx}" /></td>
-      <td><input type="text" value="${row.notes.replace(/"/g, '&quot;')}" data-field="notes" data-idx="${idx}" /></td>
+      <td><input type="text" value="${escapeHtml(row.notes)}" data-field="notes" data-idx="${idx}" /></td>
       <td><button class="btn btn-outline xs" data-del-lut="${idx}" title="Remove row">×</button></td>
     `;
     tbody.appendChild(tr);
@@ -2819,7 +2824,108 @@ function loadSessionsFromStorage() {
 function persistSessions() {
   try {
     localStorage.setItem(SESSIONS_KEY, JSON.stringify(appState.sessions));
-  } catch (_) { /* ignore */ }
+    return true;
+  } catch (_) { return false; }
+}
+
+// ---- Move saved data between addresses. Changes browser storage only, never the robot. ----
+let pendingBackup = null;
+
+function showBackupPanel(title, lines, {choices = [], confirm = false} = {}) {
+  document.getElementById('backupTitle').textContent = title;
+  const item = line => { const li = document.createElement('li'); li.textContent = line; return li; };
+  document.getElementById('backupDetails').replaceChildren(...lines.map(item));
+  document.getElementById('backupChoices').replaceChildren(...choices.map(name => {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.dataset.replaceLut = name;
+    label.append(box, ` Replace my ${LUTS[name].label} with the one in the file`);
+    return label;
+  }));
+  document.getElementById('btnBackupConfirm').classList.toggle('hidden', !confirm);
+  document.getElementById('btnBackupClose').textContent = confirm ? 'Cancel' : 'Close';
+  const panel = document.getElementById('backupPanel');
+  panel.classList.remove('hidden');
+  panel.scrollIntoView({block:'nearest'});
+}
+
+function closeBackupPanel() {
+  pendingBackup = null;
+  document.getElementById('backupPanel').classList.add('hidden');
+}
+
+function describeImport(report, done) {
+  const names = list => `${list.length}${list.length ? ' (' + list.slice(0, 5).join(', ') + (list.length > 5 ? ', …' : '') + ')' : ''}`;
+  const lines = [`Snapshots ${done ? 'added' : 'to add'}: ${names(report.added)}`];
+  if (report.copied.length) lines.push(`Same id but different content, ${done ? 'added' : 'to add'} as copies: ${names(report.copied)}`);
+  if (report.skipped.length) lines.push(`Already here, skipped: ${names(report.skipped)}`);
+  const lut = {
+    absent:'not in the file', same:'already identical, skipped', added:done ? 'added' : 'will be added', replaced:'replaced',
+    kept:done ? 'skipped, yours was kept' : 'different from yours; yours is kept unless you tick the box below'
+  };
+  for (const [name, {label}] of Object.entries(LUTS)) lines.push(`${label}: ${lut[report.luts[name]]}`);
+  return lines;
+}
+
+function exportBackup() {
+  try {
+    const {backup, warnings} = createBackup(localStorage, appState.sessions);
+    const tables = Object.keys(LUTS).filter(name => backup.luts[name]);
+    const name = `arise-backup-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.json`;
+    downloadTextFile(name, JSON.stringify(backup, null, 1), 'application/json');
+    showBackupPanel('Backup file created', [
+      `${name}: check that it is in your downloads.`,
+      `Snapshots: ${backup.sessions.length}`,
+      `LUTs: ${tables.map(t => LUTS[t].label).join(', ') || 'none saved in this browser'}`,
+      ...warnings
+    ]);
+  } catch (e) { showBackupPanel('Export failed', [e.message]); }
+}
+
+/** While this page is in control, a new LUT could change the setpoints sent by vision tracking. */
+function importBlocked() {
+  if (!wsClient.leaseActive) return false;
+  pendingBackup = null;
+  showBackupPanel('Import not started', ['This page is controlling the robot. Click "Disable master", then import again. Nothing was changed.']);
+  return true;
+}
+
+async function readBackupFile(file) {
+  pendingBackup = null;
+  try {
+    if (file.size > MAX_BACKUP_BYTES) throw new Error('The file is too large to be a dashboard backup.');
+    const backup = parseBackup(await file.text());
+    if (importBlocked()) return;
+    const {writes, report} = planImport(backup, localStorage);
+    const choices = Object.keys(LUTS).filter(name => report.luts[name] === 'kept');
+    const useful = writes.length > 0 || choices.length > 0;
+    if (useful) pendingBackup = backup;
+    showBackupPanel(useful ? 'Import this file?' : 'Nothing new to import', describeImport(report, !useful), {choices, confirm:useful});
+  } catch (e) { showBackupPanel('Import failed', [e.message, 'Nothing was changed.']); }
+}
+
+function confirmImport() {
+  if (!pendingBackup || importBlocked()) return;
+  const replace = [...document.querySelectorAll('#backupChoices input:checked')].map(box => box.dataset.replaceLut);
+  try {
+    const report = applyImport(pendingBackup, localStorage, replace);
+    reloadSavedData();
+    showBackupPanel('Import finished', describeImport(report, true));
+    appendLog('Imported a dashboard backup. Nothing was sent to the robot.');
+  } catch (e) { showBackupPanel('Import failed', [e.message]); }
+  pendingBackup = null;
+}
+
+function reloadSavedData() {
+  loadSessionsFromStorage();
+  simulationLut.reload();
+  if (!wsClient.leaseActive) robotLut.reload(); // Never change the curve a controlling page is following.
+  renderSessionList();
+  renderCompareView();
+  renderLutTable();
+  renderLutCanvas();
+  updateLeadCalculatorUI();
 }
 
 function saveCurrentSession() {
@@ -2855,10 +2961,10 @@ function saveCurrentSession() {
   if (!appState.compareIdA) appState.compareIdA = snap.id;
   else appState.compareIdB = snap.id;
   nameIn.value = '';
-  persistSessions();
+  const saved = persistSessions();
   renderSessionList();
   renderCompareView();
-  showToast(`Saved snapshot "${name}"`);
+  showToast(saved ? `Saved snapshot "${name}"` : 'Browser storage is full. Click Export data before closing this page.', !saved);
 }
 
 function renderSessionList() {
@@ -2887,15 +2993,15 @@ function renderSessionList() {
     card.innerHTML = `
       <div class="session-top">
         <span class="session-name"></span>
-        <span class="badge neutral tnum">${s.date}</span>
+        <span class="badge neutral tnum">${escapeHtml(s.date)}</span>
       </div>
       <div class="session-meta tnum">
-        ${s.source === 'ROBOT' ? 'Robot' : 'Simulation / legacy'} • kP=${s.gains.kP} • Rise=${s.kpis.riseMs ?? '--'}ms • OS=${s.kpis.overPct ?? '--'}%
+        ${s.source === 'ROBOT' ? 'Robot' : 'Simulation / legacy'} • kP=${escapeHtml(s.gains.kP)} • Rise=${escapeHtml(s.kpis.riseMs ?? '--')}ms • OS=${escapeHtml(s.kpis.overPct ?? '--')}%
       </div>
       <div class="session-actions">
-        <button class="btn btn-primary xs" data-restore="${s.id}">Restore</button>
-        <button class="btn btn-outline xs" data-rename="${s.id}">Rename</button>
-        <button class="btn btn-outline xs" data-delete="${s.id}">Delete</button>
+        <button class="btn btn-primary xs" data-restore="${escapeHtml(s.id)}">Restore</button>
+        <button class="btn btn-outline xs" data-rename="${escapeHtml(s.id)}">Rename</button>
+        <button class="btn btn-outline xs" data-delete="${escapeHtml(s.id)}">Delete</button>
       </div>
     `;
     card.querySelector('.session-name').textContent = s.name;
@@ -2987,7 +3093,7 @@ function renderCompareView() {
       if (lowerBetter && diff !== 0) dCls = diff < 0 ? 'delta-good' : 'delta-bad';
     }
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${label}</td><td>${aTxt}</td><td>${bTxt}</td><td class="${dCls}">${dTxt}</td>`;
+    tr.innerHTML = `<td>${label}</td><td>${escapeHtml(aTxt)}</td><td>${escapeHtml(bTxt)}</td><td class="${dCls}">${dTxt}</td>`;
     tbody.appendChild(tr);
   }
 }
@@ -3888,6 +3994,19 @@ function bindEvents() {
 
   // Page 3: Sessions & Portfolio
   document.getElementById('btnSaveSession').addEventListener('click', saveCurrentSession);
+  const backupFile = document.getElementById('backupFile');
+  document.getElementById('btnExportData').addEventListener('click', exportBackup);
+  document.getElementById('btnImportData').addEventListener('click', () => { if (!importBlocked()) backupFile.click(); });
+  backupFile.addEventListener('change', () => {
+    const file = backupFile.files[0];
+    if (file) readBackupFile(file).finally(() => { backupFile.value = ''; }); // Allow picking the same file again.
+  });
+  document.getElementById('btnBackupConfirm').addEventListener('click', confirmImport);
+  document.getElementById('btnBackupClose').addEventListener('click', closeBackupPanel);
+  // Another tab saved or imported: keep this tab from later overwriting it with old data.
+  window.addEventListener('storage', e => {
+    if (e.key === SESSIONS_KEY || Object.values(LUTS).some(l => l.key === e.key)) reloadSavedData();
+  });
   document.getElementById('selCompareA').addEventListener('change', (e) => {
     appState.compareIdA = e.target.value;
     renderCompareView();

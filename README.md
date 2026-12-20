@@ -49,16 +49,34 @@ Raise the robot so nothing can drive or hit anything, remove game pieces, keep h
 
 The flywheel may coast after power is cut.
 
-## Saved LUTs and sessions
+## Saved LUTs and snapshots
 
-Lookup tables and session snapshots are saved in the browser, separately for each address. Data saved at `http://192.168.43.1:8001/arise` does not appear at `http://127.0.0.1:5173`.
+The browser saves lookup tables (LUTs) and snapshots separately on each device and for each address. Data saved on the phone at `http://192.168.43.1:8001/arise` is not on the laptop, and not at `http://127.0.0.1:5173`.
 
-**There is currently no way to move LUTs or sessions between addresses.** The dashboard has no import, and its exports are one-way:
+**Export data** and **Import data** sit next to **Save Snapshot** on the main page. Export works at any time, without a robot.
 
-- The session CSV contains only the live telemetry buffer, not saved snapshots.
-- The LUT Java export is code for the robot and can't be loaded back. It is on the LUT page, which is hidden in the current layout.
+| In the backup file | Not in the file |
+| --- | --- |
+| All snapshots, robot LUT, simulation LUT | Hub address, theme, graph, header, sidebar and ball-count preferences, selected tab; old loadout profiles from `tune.js`, which this dashboard doesn't use |
 
-Keep the old dashboard installed and don't clear the browser's site data until you have what you need from it.
+### What import does
+
+- It checks the whole file first and shows what will change. Nothing is saved until you click **Import**.
+- Snapshots are added to yours. Identical ones are skipped. If an id matches but the content differs, yours stays and the other is added as a copy named "(imported)".
+- A LUT is one calibrated curve, so rows are never mixed. If yours differs, it is kept unless you tick **Replace my … LUT**. Export first if you may want the old one back.
+- If the browser's storage is full, nothing is imported.
+- It only changes browser storage and never sends anything to the robot. It is refused while this page controls the robot: click **Disable master** first. An imported robot LUT is used the next time you enable master with vision LUT tracking on, so check it first.
+
+### Move data from the hub page to the new address
+
+Do this before removing the dashboard from the Robot Controller app. Don't clear site data, and use the same browser and exactly the same address as before, because the old data is visible only there. Private tabs don't keep it.
+
+1. With this version checked out in this folder, build the Robot Controller app in Android Studio and install it on the Control Hub. The junction described above packs this folder into the app, which puts the export button on the hub page. Updating the app doesn't touch data in your browsers.
+2. On **each** device, join the hub's Wi-Fi and open the old address, normally `http://192.168.43.1:8001/arise`. Reload if the export button is missing.
+3. Check that the number next to **Save Snapshot** looks right, click **Export data**, and find the `arise-backup-….json` file in your downloads.
+4. Copy the phone's file to the laptop, for example by USB.
+5. On the laptop, open <http://127.0.0.1:5173/>, click **Import data**, and import each file. If the phone and laptop have different LUTs, only one of each kind can be kept, so decide which before ticking **Replace**.
+6. Reload the page and check the snapshot count. Keep the backup files.
 
 ## Offline simulation
 
@@ -66,5 +84,5 @@ Click **Simulation: OFF** to enable the simulator, or open [the simulator direct
 
 ## Regression test
 
-Run `npm test` to verify the native Panels transport, telemetry, version warning, reconnect and LUT behavior. It uses a fake connection and never contacts a robot.
+Run `npm test` to verify the native Panels transport, telemetry, version warning, reconnect, LUT and backup behavior. It uses a fake connection and never contacts a robot.
 

@@ -4,7 +4,20 @@
 // Shoot-on-the-Move Lead Calculator • FTC Java Exporter (PollenShooterLUT.java)
 // ============================================================================
 
-const LUT_STORAGE_KEY = 'arise39081_biobuzz_pollen_lut_v1';
+export const LUT_STORAGE_KEY = 'arise39081_biobuzz_pollen_lut_v1'; // simulation
+export const ROBOT_LUT_STORAGE_KEY = 'arise39081_robot_lut_v1';
+
+export function normalizeLutRow(r) {
+  return {
+    gamePiece: r.gamePiece || 'POLLEN',
+    distanceM: Number(r.distanceM) || 1.0,
+    targetVel: Number.isFinite(Number(r.targetVel)) ? Number(r.targetVel) : 0,
+    hoodDeg: Number.isFinite(Number(r.hoodDeg)) ? Number(r.hoodDeg) : 0,
+    turretOffsetDeg: Number(r.turretOffsetDeg) || 0,
+    tofSec: Number(r.tofSec) || 0.5,
+    notes: String(r.notes || '')
+  };
+}
 
 export const DEFAULT_POLLEN_LUT = [
   { gamePiece: 'POLLEN', distanceM: 1.25, targetVel: 2550, hoodDeg: 28.0, turretOffsetDeg:  0.0, tofSec: 0.34, notes: 'Close HIVE arc' },
@@ -30,19 +43,17 @@ export class ShooterLUTManager {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length >= 2) {
-          return parsed.map(r => ({
-            gamePiece: r.gamePiece || 'POLLEN',
-            distanceM: Number(r.distanceM) || 1.0,
-            targetVel: Number.isFinite(Number(r.targetVel)) ? Number(r.targetVel) : 0,
-            hoodDeg: Number.isFinite(Number(r.hoodDeg)) ? Number(r.hoodDeg) : 0,
-            turretOffsetDeg: Number(r.turretOffsetDeg) || 0,
-            tofSec: Number(r.tofSec) || 0.5,
-            notes: String(r.notes || '')
-          }));
+          return parsed.map(normalizeLutRow);
         }
       }
     } catch (_) { /* ignore */ }
     return this.defaults.map(r => ({gamePiece:'POLLEN',...r}));
+  }
+
+  /** Pick up rows another part of the page (or another tab) wrote to storage. */
+  reload() {
+    this.rows = this._load();
+    this._sortRows();
   }
 
   save() {

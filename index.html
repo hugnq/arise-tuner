@@ -7,7 +7,7 @@
   <link rel="icon" href="data:," />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ARISE 39081 • BIOBUZZ Control &amp; Calibration</title>
-  <link rel="stylesheet" href="styles.css?v=25" />
+  <link rel="stylesheet" href="styles.css?v=26" />
 </head>
 <body data-mode="live">
 
@@ -106,10 +106,27 @@
         <button class="btn btn-primary sm" id="btnSaveSession">Save Snapshot</button>
         <span class="badge neutral" id="sessionCountBadge">0 Saved</span>
       </div>
+      <div class="backup-actions">
+        <button type="button" class="btn btn-outline sm" id="btnExportData" title="Download all saved snapshots and LUTs as one file">⬇ Export data</button>
+        <button type="button" class="btn btn-outline sm" id="btnImportData" title="Add snapshots and LUTs from a backup file">⬆ Import data</button>
+        <!-- No accept filter: some phones hide downloaded .json files when one is set. The content is validated. -->
+        <input type="file" id="backupFile" hidden />
+      </div>
       <button type="button" class="btn btn-outline sm" id="btnCompactHeader" title="Collapse Vision/Safety &amp; Live Measurement strips for maximum graph height">Compact Header</button>
       <button type="button" class="btn btn-outline sm" id="btnFocusGraph" title="Expand graph full-width and hide sidebar [F]">⛶ Focus Graph</button>
     </div>
   </div>
+
+  <!-- Not a modal, so Stop all stays reachable -->
+  <section class="backup-panel hidden" id="backupPanel" role="status" aria-labelledby="backupTitle">
+    <strong id="backupTitle"></strong>
+    <ul id="backupDetails"></ul>
+    <div id="backupChoices"></div>
+    <div class="backup-buttons">
+      <button type="button" class="btn btn-primary sm hidden" id="btnBackupConfirm">Import</button>
+      <button type="button" class="btn btn-outline sm" id="btnBackupClose">Close</button>
+    </div>
+  </section>
 
   <!-- Vision & Match-Safety Strip -->
   <section class="safety-strip" aria-label="Vision and match safety">
@@ -1398,8 +1415,8 @@
     </fieldset>
   </div>
 </main>
-<script type="module" src="js/app.js?v=25"></script>
-<script type="module" src="js/tune-parts.js?v=25"></script>
+<script type="module" src="js/app.js?v=26"></script>
+<script type="module" src="js/tune-parts.js?v=26"></script>
 </body>
 </html>
 
